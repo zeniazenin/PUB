@@ -270,6 +270,11 @@ class BuildDraftStoreTest {
             message = null, visualReview = null, research = null, tests = null, checks = null, originalRequest = null, uiPlan = null, requests = emptyList(),
             conversation = Conversation.EMPTY.plusUser("Can it mine bitcoin?").plusPub(Conversation.ANSWER, "No: apps get 150 ms per tap."))
         store.write(answered); assertSameContent(answered, BuildDraftStore(context).read()!!)
+        // A question waiting for its answer keeps the form it came with (docs/ask-forms.md).
+        val form = app.pub.core.AskSurface.parse(app.pub.core.AskGuide.EXAMPLE)
+        val asked = answered.copy(conversation = Conversation.EMPTY.plusUser("A bird app").plusAsk("Keep a journal, or play recorded calls?", form))
+        store.write(asked); assertSameContent(asked, BuildDraftStore(context).read()!!)
+        assertEquals(form.toJson(), BuildDraftStore(context).read()!!.conversation.lastReply().form)
         // A file written before conversations were kept: version 6 with requests but no conversation.
         store.write(expected)
         val versionSix = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("conversation"); addProperty("version", 6) }
@@ -280,8 +285,9 @@ class BuildDraftStoreTest {
         // Type, content and field sets are enforced like every other field.
         val valid = JsonParser.parseString(file.readText()).asJsonObject
         listOf(valid.deepCopy().apply { addProperty("conversation", "A timer") },
-            valid.deepCopy().apply { add("conversation", JsonArray()) },
-            valid.deepCopy().apply { getAsJsonObject("conversation").addProperty("mood", "calm") },
+            // The conversation is stored as a list of turns: an object in its place is not one.
+            valid.deepCopy().apply { add("conversation", com.google.gson.JsonObject()) },
+            valid.deepCopy().apply { getAsJsonArray("conversation")[0].asJsonObject.addProperty("mood", "calm") },
             valid.deepCopy().apply { remove("conversation") },
             valid.deepCopy().apply { addProperty("version", 6) }).forEach { invalid ->
             val bytes = invalid.toString().toByteArray()

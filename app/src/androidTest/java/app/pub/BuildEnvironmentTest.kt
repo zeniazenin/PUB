@@ -45,6 +45,7 @@ class BuildEnvironmentTest {
         assertTrue(input.contains("Rhino"));assertTrue(input.contains("uiComponents"));assertTrue(input.contains("executionBudgetMsPerLoadOrDispatch"))
         assertTrue(input.endsWith("User request:\nFix the visible label"))
         assertTrue(BuildEnvironment.CONTRACT.contains("not a browser"))
-        assertTrue(BuildEnvironment.CONTRACT.contains("65..400Hz"))
+        // The fundamental's band and how far the spectrum reaches (SoundGuide.RUNTIME).
+        assertTrue(BuildEnvironment.CONTRACT.contains("65..400 Hz"));assertTrue(BuildEnvironment.CONTRACT.contains("peakHz, bands"))
     }
 }

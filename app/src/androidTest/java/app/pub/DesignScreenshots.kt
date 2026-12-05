@@ -2,6 +2,7 @@ package app.pub
 
 import android.app.Application
 import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +27,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -41,8 +46,11 @@ import app.pub.builder.BuilderController
 import app.pub.builder.BuilderControllers
 import app.pub.builder.EditBasis
 import app.pub.builder.GeneratedApp
+import app.pub.core.AgentDecision
 import app.pub.core.AppIcon
 import app.pub.core.AppTestSuite
+import app.pub.core.AskSurface
+import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
 import app.pub.core.ResearchBrief
 import app.pub.core.StyleGuide
@@ -76,6 +84,32 @@ import java.util.concurrent.TimeUnit
  */
 @RunWith(AndroidJUnit4::class)
 class DesignScreenshots {
+    private companion object {
+        /** One of every control in PUB's ask catalog (docs/ask-forms.md). */
+        const val ASK_FORM = """{"version":"1.0","createSurface":{"surfaceId":"ask","catalogId":"app.pub:ask/v1",
+            "dataModel":{"kind":["count"],"days":["mon","wed"],"name":"","goal":8,"due":true,"start":"","note":""},
+            "components":[
+            {"id":"root","component":"Column","children":["intro","kind","days","name","goal","due","start","note","go","later","skip"]},
+            {"id":"intro","component":"Text","variant":"caption","text":"Four quick things, then I can build it."},
+            {"id":"kind","component":"ChoicePicker","label":"What do you track?","variant":"mutuallyExclusive","displayStyle":"chips",
+             "options":[{"label":"A count","value":"count"},{"label":"Yes or no","value":"yesno"},{"label":"Minutes","value":"minutes"}],"value":{"@path":"/kind"}},
+            {"id":"days","component":"ChoicePicker","label":"On which days?","variant":"multipleSelection","displayStyle":"checkbox",
+             "options":[{"label":"Monday","value":"mon"},{"label":"Wednesday","value":"wed"},{"label":"Friday","value":"fri"},{"label":"The weekend","value":"weekend"}],"value":{"@path":"/days"}},
+            {"id":"name","component":"TextField","label":"Name of the habit","placeholder":"Drink water","value":{"@path":"/name"},
+             "@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/name"}}},"message":"Give it a name"}]},
+            {"id":"goal","component":"Slider","label":"Daily goal","min":1,"max":12,"steps":11,"value":{"@path":"/goal"}},
+            {"id":"due","component":"CheckBox","label":"Show what is due today first","value":{"@path":"/due"}},
+            {"id":"start","component":"DateTimeInput","label":"Start","enableDate":true,"enableTime":true,"value":{"@path":"/start"}},
+            {"id":"note","component":"TextField","label":"Anything else","variant":"longText","value":{"@path":"/note"}},
+            {"id":"go","component":"Button","variant":"primary","child":"goText","action":{"event":{"name":"answer"}},
+             "@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/name"}}},"message":"Name the habit first"}]},
+            {"id":"goText","component":"Text","text":"Build it"},
+            {"id":"later","component":"Button","child":"laterText","action":{"event":{"name":"defaults"}}},
+            {"id":"laterText","component":"Text","text":"Use sensible defaults"},
+            {"id":"skip","component":"Button","variant":"borderless","child":"skipText","action":{"event":{"name":"skip"}}},
+            {"id":"skipText","component":"Text","text":"Skip the questions"}]}}"""
+    }
+
     @get:Rule val compose = createEmptyComposeRule()
     @org.junit.Before fun onlyWhenAsked() {
         org.junit.Assume.assumeTrue("Design screenshots run only with -e pubDesignShots true",
@@ -98,6 +132,10 @@ class DesignScreenshots {
     private class Backend : BuilderBackend {
         override val initialModel = "fixture-model"
         val gate = CountDownLatch(1)
+        /** The lead agent's answer to every message; without one, a message builds as if there were no lead agent. */
+        @Volatile var decision: String? = null
+        override fun decide(model: String, request: String, conversation: Conversation, existing: ProjectBundle?) =
+            decision?.let { AgentDecision.parseModelOutput(it) }
         override fun generate(model: String, request: String, context: String, existing: ProjectBundle?) = bundle()
         override fun generateApp(model: String, request: String, context: String, existing: ProjectBundle?, basis: EditBasis?): GeneratedApp {
             check(gate.await(60, TimeUnit.SECONDS)) { "Fixture was not released" }
@@ -168,6 +206,50 @@ class DesignScreenshots {
             }
         } finally {
             backend.gate.countDown()
+            main { controller.close(); BuilderControllers.replaceForTest(previous) }
+            directory.deleteRecursively()
+        }
+    }
+
+    /**
+     * The lead agent's question with a form that uses every control of PUB's catalog, with the date and the time dialog
+     * open (docs/ask-forms.md).
+     */
+    @Test fun askForm() {
+        AskSurface.parse(ASK_FORM)
+        val directory = File(app.cacheDir, "design-${UUID.randomUUID()}").apply { check(mkdir()) }
+        val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
+        val backend = Backend().apply { gate.countDown()
+            decision = """{"action":"ask","reply":"A few things decide how the habit tracker works: what you count, on which days, and from when. Tap your answers below, or tell me in your own words.","requirements":[],"form":$ASK_FORM}""" }
+        lateinit var controller: BuilderController
+        var previous: BuilderController? = null
+        main { controller = BuilderController(app, backend, context, false); previous = BuilderControllers.replaceForTest(controller) }
+        try {
+            main { controller.prompt = "A habit tracker"; controller.generate("{}") }
+            waitFor("The question was not asked with its form") { controller.busy == null && controller.conversation.lastReply()?.form != null }
+            ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra("open_builder", true)).use { _ ->
+                compose.onNodeWithTag("pub-reply").performScrollTo()
+                shot("20-ask-question")
+                compose.onNodeWithTag("ask-name").performScrollTo()
+                shot("21-ask-choices")
+                compose.onNodeWithTag("ask-start").performScrollTo()
+                shot("22-ask-inputs")
+                compose.onNodeWithTag("ask-skip").performScrollTo()
+                shot("23-ask-buttons-held")
+                compose.onNodeWithTag("ask-name").performScrollTo().performTextInput("Drink water")
+                compose.onNodeWithTag("ask-start-date").performScrollTo().performClick()
+                shot("24-ask-date")
+                // A day of the month shown is a button named by its whole date ("Tuesday, December 15, 2026").
+                compose.onAllNodes(hasText("15", substring = true) and hasClickAction()).onFirst().performClick()
+                shot("25-ask-date-chosen")
+                compose.onNodeWithTag("ask-date-ok").performClick()
+                compose.onNodeWithTag("ask-start-time").performScrollTo().performClick()
+                shot("26-ask-time")
+                compose.onNodeWithTag("ask-time-ok").performClick()
+                compose.onNodeWithTag("ask-skip").performScrollTo()
+                shot("27-ask-filled")
+            }
+        } finally {
             main { controller.close(); BuilderControllers.replaceForTest(previous) }
             directory.deleteRecursively()
         }

@@ -308,6 +308,11 @@ class BuildAgentFlowTest {
             // Answering in words and building anyway stay possible.
             compose.onNodeWithTag("build-anyway").assertExists()
             compose.onNodeWithTag("app-instructions").assertExists()
+            // A tap on the form's button sends what was entered as the next message.
+            compose.onNodeWithTag("ask-go").performScrollTo().performClick()
+            compose.waitUntil(10000) { backend.decided.size == 2 }
+            assertEquals("What should it do? Play recorded calls\nBirds to list first: Robin", backend.decided.last().first)
+            settle(controller)
         }
     }
 

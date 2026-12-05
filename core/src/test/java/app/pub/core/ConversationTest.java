@@ -103,4 +103,54 @@ public class ConversationTest {
         assertFalse(error.getMessage().contains("private-marker"));
         assertNull(error.getCause());
     }
+
+    @Test public void aQuestionKeepsItsFormOnlyWhileItIsTheLatestTurn() {
+        AskSurface form = AskSurface.parse(AskGuide.EXAMPLE);
+        Conversation asked = Conversation.EMPTY.plusUser("A bird app").plusAsk("Keep a journal, or play recorded calls?", form);
+        assertEquals(Conversation.ASK, asked.lastReply().kind);
+        assertEquals(form.toJson(), asked.lastReply().form);
+        assertNull(asked.turns.get(0).form);
+        // Stored and read back with the form.
+        Conversation restored = Conversation.parse(asked.toJson());
+        assertEquals(asked.toJson(), restored.toJson());
+        assertEquals(form.toJson(), restored.lastReply().form);
+        assertTrue(asked.toJson().length() <= Conversation.MAX_JSON_CHARS);
+        // The model reads the question; the form is for the user.
+        assertEquals("User: A bird app\nPUB asked: Keep a journal, or play recorded calls?", asked.toPromptText(4000));
+        // Once anything follows, the question's text is what is remembered.
+        Conversation answered = asked.plusUser("What should it do? Keep a journal");
+        assertNull(answered.turns.get(1).form);
+        assertFalse(answered.toJson().contains("form"));
+        assertEquals("The earlier conversation is not changed", form.toJson(), asked.lastReply().form);
+        assertNull(asked.plusPub(Conversation.ANSWER, "It can do both.").turns.get(1).form);
+        // A question without a form is a question.
+        Conversation plain = Conversation.EMPTY.plusUser("A bird app").plusAsk("Which one?", null);
+        assertNull(plain.lastReply().form);
+        assertEquals(plain.toJson(), Conversation.EMPTY.plusUser("A bird app").plusPub(Conversation.ASK, "Which one?").toJson());
+    }
+
+    @Test public void aStoredFormThatCannotBeReadIsDroppedAndTheConversationKept() {
+        String form = AskSurface.parse(AskGuide.EXAMPLE).toJson();
+        String user = "{\"role\":\"user\",\"kind\":\"message\",\"text\":\"A bird app\"}";
+        String ask = "{\"role\":\"pub\",\"kind\":\"ask\",\"text\":\"Which one?\",\"form\":";
+        java.util.function.Function<String, String> quoted = text -> new com.google.gson.JsonPrimitive(text).toString();
+        // A form no longer in the catalog, not JSON at all, or far too long: the question stays.
+        for (String broken : List.of(form.replace("ChoicePicker", "Image"), "{", "", "x".repeat(40_000))) {
+            Conversation talk = Conversation.parse("[" + user + "," + ask + quoted.apply(broken) + "}]");
+            assertEquals(2, talk.size());
+            assertEquals("Which one?", talk.lastReply().text);
+            assertNull(talk.lastReply().form);
+        }
+        // Not the latest turn, or not a question: the form is not kept.
+        Conversation earlier = Conversation.parse("[" + user + "," + ask + quoted.apply(form) + "}," + user.replace("A bird app", "The first") + "]");
+        assertEquals(3, earlier.size());
+        assertNull(earlier.turns.get(1).form);
+        Conversation answer = Conversation.parse("[" + user + "," + ask.replace("\"ask\"", "\"answer\"") + quoted.apply(form) + "}]");
+        assertNull(answer.lastReply().form);
+        // A form that is not text is still not a stored conversation.
+        assertThrows(IllegalArgumentException.class, () -> Conversation.parse("[" + user + "," + ask + form + "}]"));
+        // What is kept is the form's normal text, whatever spelling was stored.
+        Conversation spaced = Conversation.parse("[" + user + "," + ask + quoted.apply(" " + AskGuide.EXAMPLE + " ") + "}]");
+        assertEquals(form, spaced.lastReply().form);
+    }
 }

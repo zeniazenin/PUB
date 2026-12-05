@@ -103,4 +103,29 @@ public class AgentDecisionTest {
         assertTrue(decision.requirements.isEmpty());
         assertNull(decision.toPromptJson());
     }
+
+    @Test public void aQuestionMayCarryAFormAndABadFormNeverCostsTheQuestion() {
+        String ask = "{\"action\":\"ask\",\"reply\":\"Keep a journal, or play recorded calls?\",\"requirements\":[],\"form\":";
+        AgentDecision decision = AgentDecision.parseModelOutput(ask + AskGuide.EXAMPLE + "}");
+        assertEquals(AgentDecision.ASK, decision.action);
+        assertEquals("Keep a journal, or play recorded calls?", decision.reply);
+        assertNotNull(decision.form);
+        assertEquals(3, decision.form.items.size());
+        assertNull("Built anyway, there is nothing left to answer", decision.asBuild().form);
+        // A form outside the catalog, of another shape or of no shape at all: the question is asked in words.
+        for (String form : List.of(AskGuide.EXAMPLE.replace("ChoicePicker", "Image"), AskGuide.EXAMPLE.replace("\"1.0\"", "\"v0.9\""),
+                "{}", "[]", "null", "\"a form\"", "7", "{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"s\",\"components\":[{\"id\":\"root\"}]}}")) {
+            AgentDecision plain = AgentDecision.parseModelOutput(ask + form + "}");
+            assertEquals(form, AgentDecision.ASK, plain.action);
+            assertEquals(form, "Keep a journal, or play recorded calls?", plain.reply);
+            assertNull(form, plain.form);
+        }
+        // Only a question has a form.
+        assertNull(AgentDecision.parseModelOutput("{\"action\":\"answer\",\"reply\":\"Yes.\",\"form\":" + AskGuide.EXAMPLE + "}").form);
+        assertNull(AgentDecision.parseModelOutput("{\"action\":\"build\",\"reply\":\"\",\"form\":" + AskGuide.EXAMPLE + "}").form);
+        assertNull(AgentDecision.parseModelOutput("{\"action\":\"ask\",\"reply\":\"Which one?\"}").form);
+        assertNull(AgentDecision.defaultBuild().form);
+        // A form still needs its question.
+        assertThrows(IllegalArgumentException.class, () -> AgentDecision.parseModelOutput("{\"action\":\"ask\",\"reply\":\"\",\"form\":" + AskGuide.EXAMPLE + "}"));
+    }
 }

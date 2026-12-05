@@ -202,7 +202,7 @@ class BuildDraftStore(context: Context) {
             }
         } ?: emptyList()
         val conversation = root["conversation"]?.let { value ->
-            require(value.isJsonObject) { "Invalid conversation" }
+            require(value.isJsonArray) { "Invalid conversation" }
             Conversation.parse(value.toString())
         } ?: Conversation.EMPTY
         return BuildDraftSnapshot(string(root, "prompt", 8000), session, editing, draft, history,

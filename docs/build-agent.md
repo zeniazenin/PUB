@@ -20,7 +20,7 @@ Every message from the builder's box is one **turn**. The turn starts with the *
 | Decision | What PUB does |
 |---|---|
 | `answer` | Replies. Nothing is built, no prompt-history entry is made, the draft is untouched. |
-| `ask` | Asks one question it needs answered. Nothing is built. The user's answer is the next turn. |
+| `ask` | Asks one question it needs answered. Nothing is built. The user's answer is the next turn. The question may come with a form the user answers by tapping: an A2UI surface from PUB's own catalog (`docs/ask-forms.md`). |
 | `build` | Briefs the specialists and builds. |
 
 For a build the lead agent also returns:
@@ -109,6 +109,7 @@ Nothing an app saved, no files, photos, recordings or sensor readings are sent, 
 - `builder/BuilderController`: the turn (`send`), `buildAnyway`, unchanged detection, the conversation, specialist selection.
 - `builder/BuildDraftStore` (version 7), `PromptHistoryStore` (`unchanged`), `BuildService` (`REPLIED`, "Reading your message…").
 - `ui/BuilderScreen`: reply card, conversation thread, Send, Screen check.
+- Ask forms (`core` `AskSurface` and `AskGuide`, `ui/AskForm`): see `docs/ask-forms.md`.
 
 ## Validation
 

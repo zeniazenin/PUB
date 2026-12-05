@@ -19,6 +19,10 @@ import java.util.Set;
  * known action, or answers without saying anything is rejected; the caller then builds as if there were no lead agent
  * ({@link #defaultBuild()}).
  *
+ * <p>A question may come with a form ({@link AskSurface}) for the user to answer by tapping. A form that is JSON but
+ * not a valid form is left out and the question stays. (Output that is not JSON at all, in the form or anywhere else, is
+ * an unreadable decision as before.)
+ *
  * <pre>{"action":"build","reply":"…","requirements":[{"text":"…","verdict":"partial","note":"…"}],
  *  "research":true,"planUi":true,"directive":"…"}</pre>
  */
@@ -64,15 +68,17 @@ public final class AgentDecision {
     public final boolean planUi;
     /** The lead agent's brief for the specialists: what to build or change now, in one self-contained statement. */
     public final String directive;
+    /** The form sent with a question, or null: without one, or when the one sent was not a valid form. */
+    public final AskSurface form;
 
-    private AgentDecision(String action, String reply, List<Requirement> requirements, boolean research, boolean planUi, String directive) {
+    private AgentDecision(String action, String reply, List<Requirement> requirements, boolean research, boolean planUi, String directive, AskSurface form) {
         this.action = action; this.reply = reply; this.requirements = Collections.unmodifiableList(requirements);
-        this.research = research; this.planUi = planUi; this.directive = directive;
+        this.research = research; this.planUi = planUi; this.directive = directive; this.form = form;
     }
 
     /** The decision used when there is no lead agent or its answer could not be read: build, with every specialist. */
     public static AgentDecision defaultBuild() {
-        return new AgentDecision(BUILD, "", List.of(), true, true, "");
+        return new AgentDecision(BUILD, "", List.of(), true, true, "", null);
     }
 
     public boolean builds() { return BUILD.equals(action); }
@@ -82,7 +88,7 @@ public final class AgentDecision {
      * kept; the reply is not, because it was the answer the user has already read.
      */
     public AgentDecision asBuild() {
-        return builds() ? this : new AgentDecision(BUILD, "", requirements, true, true, directive);
+        return builds() ? this : new AgentDecision(BUILD, "", requirements, true, true, directive, null);
     }
 
     /** The requirements PUB can only partly do or cannot do, one per line as "text: note"; empty when there are none. */
@@ -151,7 +157,9 @@ public final class AgentDecision {
                 for (Requirement requirement : requirements) buildable |= requirement.buildable();
                 if (!buildable) action = ANSWER;
             }
-            return new AgentDecision(action, reply, requirements, flag(o, "research"), flag(o, "planUi"), string(o, "directive", MAX_DIRECTIVE));
+            // Only a question has a form. One that is not a valid form is dropped here instead of rejecting the decision.
+            AskSurface form = ASK.equals(action) ? AskSurface.fromModel(o.get("form")) : null;
+            return new AgentDecision(action, reply, requirements, flag(o, "research"), flag(o, "planUi"), string(o, "directive", MAX_DIRECTIVE), form);
         } catch (RuntimeException error) {
             // Do not include raw output or exception causes in UI/logs.
             throw invalid();

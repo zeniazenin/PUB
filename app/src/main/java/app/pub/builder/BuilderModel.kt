@@ -48,6 +48,8 @@ interface BuilderState {
     val conversation:app.pub.core.Conversation
     /** The latest turn ended in a reply instead of a new draft: an answer, a question, or a build that changed nothing. */
     val lastTurnReplied:Boolean
+    /** The message of the turn that is running (typed, built anyway, or the answers of a form); null when none is. */
+    val sending:String?
     /** Research for the build in progress or the current draft; null when research was skipped or failed. */
     val researchBrief:app.pub.core.ResearchBrief?
     /** Short notice when research fell back to model knowledge or could not complete. */
@@ -88,6 +90,11 @@ interface BuilderState {
     fun generate(context:String)
     /** Builds the user's latest message although PUB answered it or asked about it instead. */
     fun buildAnyway(context:String)
+    /**
+     * Sends what the user entered in the form of PUB's latest question ([app.pub.core.AskSurface]) as their next message:
+     * the answers in words, followed by anything typed in [prompt].
+     */
+    fun answerForm(context:String,answer:app.pub.core.AskSurface.Answer)
     fun clearDraft()
     fun captureFailed(reason:String)
     fun captureFailed(token:String,reason:String)

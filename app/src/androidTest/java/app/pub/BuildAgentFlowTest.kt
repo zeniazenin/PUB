@@ -20,6 +20,8 @@ import app.pub.builder.PromptHistoryStore
 import app.pub.builder.Researcher
 import app.pub.builder.UiPlanner
 import app.pub.core.AgentDecision
+import app.pub.core.AskGuide
+import app.pub.core.AskSurface
 import app.pub.core.BuildReplies
 import app.pub.core.BuildReport
 import app.pub.core.Conversation
@@ -88,6 +90,8 @@ class BuildAgentFlowTest {
         const val ANSWER = """{"action":"answer","reply":"No. A PUB app gets 150 ms for each tap and never runs in the background, so it cannot mine. It can track a price you type in.","requirements":[{"text":"Mine bitcoin","verdict":"impossible","note":"150 ms per event and no background work"}]}"""
         const val VAGUE = "A bird app"
         const val ASK = """{"action":"ask","reply":"Should it keep a journal of the birds you hear, or play recorded calls?","requirements":[]}"""
+        /** The same question with a form to answer it by tapping (docs/ask-forms.md). */
+        val ASK_FORM = """{"action":"ask","reply":"Should it keep a journal of the birds you hear, or play recorded calls?","requirements":[],"form":${AskGuide.EXAMPLE}}"""
         const val LISTEN = "A bird journal that listens with the microphone"
         const val PARTIAL = """{"action":"build","reply":"I'll build a journal with a Listen button.","requirements":[{"text":"Listen with the microphone","verdict":"partial","note":"Shows the call's frequency and level; it cannot name the bird"}],"research":false,"planUi":false,"directive":"A bird journal with a Listen button that shows live loudness."}"""
         const val RENAME = "Call the button Hear"
@@ -231,6 +235,13 @@ class BuildAgentFlowTest {
         assertTrue(sheet.contains("the strongest frequency from 100 Hz to 16 kHz")); assertTrue(sheet.contains("no built-in recognition of sounds, species"))
         assertFalse(sheet.contains("no frequencies above 400 Hz"))
         assertTrue(sheet.contains("\"answer\"")); assertTrue(sheet.contains("\"ask\"")); assertTrue(sheet.contains("\"partial\""))
+        // The lead agent knows the form it may send with a question, and gets what a form reported with the answer.
+        assertTrue(sheet.contains(AskGuide.TEXT)); assertTrue(sheet.indexOf(AskGuide.TEXT) < sheet.indexOf("Output ONLY one JSON object"))
+        val surface = AskSurface.parse(AskGuide.EXAMPLE)
+        val formAnswer = surface.answer(surface.items.first { it.isButton }, surface.initialData(), "2026-12-05T10:00:00Z")!!
+        val answered = BuildAgent.buildInput(formAnswer.summary, "{}", talk, existing, "A bird journal", formAnswer)
+        assertTrue(answered.contains(formAnswer.actionJson)); assertTrue(answered.contains(formAnswer.dataJson))
+        assertTrue(answered.endsWith("The user's new message:\n${formAnswer.summary}"))
         // Every specialist gets the conversation and the lead agent's brief before the request, which stays last.
         val brief = "Lead agent's brief for this build"
         val build = Generator.buildInput(LISTEN, "{}", existing, null, null, null, talk, decision)
@@ -246,6 +257,58 @@ class BuildAgentFlowTest {
         assertTrue(BuildEnvironment.AUTHORITY.indexOf("The user's instructions") < BuildEnvironment.AUTHORITY.indexOf("The research brief"))
         // Without a conversation or a brief the inputs are what they were.
         assertEquals(Generator.buildInput(LISTEN, "{}", existing), Generator.buildInput(LISTEN, "{}", existing, null, null, null, Conversation.EMPTY, AgentDecision.defaultBuild()))
+    }
+
+    @Test fun aFormsAnswersBecomeTheUsersNextMessage() = withController { controller, backend, _ ->
+        backend.decisions[VAGUE] = ASK_FORM
+        send(controller, VAGUE)
+        lateinit var answer: AskSurface.Answer
+        main {
+            val question = controller.conversation.lastReply()
+            assertEquals(Conversation.ASK, question.kind); assertNotNull(question.form); assertNull(controller.draft)
+            val surface = AskSurface.parseStored(question.form)!!
+            val kind = surface.items.first { it.id == "kind" }
+            answer = surface.answer(surface.items.first { it.isButton }, AskSurface.withOption(kind, surface.initialData(), "play"), "2026-12-05T10:00:00Z")!!
+            // What is typed in the box goes along with the answers.
+            controller.prompt = "With big buttons"
+            controller.answerForm("{}", answer)
+            assertEquals("What should it do? Play recorded calls\nBirds to list first: (left empty)\nWith big buttons", controller.sending)
+        }
+        settle(controller)
+        main {
+            val (message, memory) = backend.decided.last()
+            assertEquals("What should it do? Play recorded calls\nBirds to list first: (left empty)\nWith big buttons", message)
+            assertTrue(memory.contains("User: $VAGUE")); assertTrue(memory.contains("PUB asked: Should it keep a journal"))
+            assertEquals(listOf(message), backend.built.toList()); assertNotNull(controller.draft)
+            assertEquals("", controller.prompt); assertNull(controller.sending)
+            assertEquals(listOf(Conversation.MESSAGE, Conversation.ASK, Conversation.MESSAGE, Conversation.BUILT), controller.conversation.turns.map { it.kind })
+            assertEquals(message, controller.conversation.lastUserMessage())
+            // The form went with its question: once answered, only the question's text is kept.
+            assertTrue(controller.conversation.turns.all { it.form == null })
+            // Only the form of a question PUB is waiting on can be answered.
+            controller.answerForm("{}", answer)
+            assertNull(controller.busy); assertEquals(2, backend.decided.size)
+        }
+    }
+
+    @Test fun aQuestionsFormIsDrawnUnderItAndKeepsWhatIsEntered() = withController { controller, backend, _ ->
+        backend.decisions[VAGUE] = ASK_FORM
+        send(controller, VAGUE)
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra("open_builder", true)).use {
+            compose.onNodeWithTag("pub-reply-text").assertTextContains("keep a journal", substring = true)
+            compose.onNodeWithTag("ask-form").assertExists()
+            // The agent's starting value is chosen; a tap on the other option replaces it.
+            compose.onNodeWithTag("ask-kind-journal").performScrollTo().assertIsSelected()
+            compose.onNodeWithTag("ask-kind-play").performScrollTo().performClick()
+            compose.onNodeWithTag("ask-kind-play").assertIsSelected()
+            compose.onNodeWithTag("ask-kind-journal").assertIsNotSelected()
+            compose.onNodeWithTag("ask-birds").performScrollTo().performTextInput("Robin")
+            compose.onNodeWithTag("ask-birds").assertTextContains("Robin")
+            compose.onNodeWithTag("ask-go").performScrollTo().assertTextContains("Build it")
+            // Answering in words and building anyway stay possible.
+            compose.onNodeWithTag("build-anyway").assertExists()
+            compose.onNodeWithTag("app-instructions").assertExists()
+        }
     }
 
     @Test fun theReplyIsShownWithTheMessageItAnswers() = withController { controller, backend, _ ->

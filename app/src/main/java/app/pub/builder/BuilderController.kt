@@ -163,6 +163,7 @@ class BuilderController(private val application: Application, private val backen
     // The latest turn ended in a reply instead of a new draft (an answer, a question or an unchanged build). Without a
     // draft such a turn is not a build result: nothing needs to be dismissed before another app is opened in the builder.
     override var lastTurnReplied by mutableStateOf(false); private set
+    override var sending by mutableStateOf<String?>(null); private set
     // What the lead agent worked out for a message it answered instead of building, for Build it anyway. Not persisted.
     private var heldDecision: AgentDecision? = null
     /** Whether PUB is on screen; a reply the user is looking at needs no notification. */
@@ -515,12 +516,13 @@ class BuilderController(private val application: Application, private val backen
      * a plain build with every specialist, so the user is never stuck on it. Cancellation and failures to reach ChatGPT
      * (no connection, an expired session, a usage limit) are thrown: a build would fail on them too.
      */
-    private suspend fun decide(model:String,request:String,context:String,talk:Conversation,existing:ProjectBundle?,basis:EditBasis?):AgentDecision {
+    private suspend fun decide(model:String,request:String,context:String,talk:Conversation,existing:ProjectBundle?,basis:EditBasis?,
+                               formAnswer:app.pub.core.AskSurface.Answer?):AgentDecision {
         repeat(2) {
             try {
                 return network {
                     if(backend!=null) backend.decide(model,request,talk,existing) ?: AgentDecision.defaultBuild()
-                    else agent.decide(model,request,context,talk,existing,basis?.originalRequest)
+                    else agent.decide(model,request,context,talk,existing,basis?.originalRequest,formAnswer)
                 }
             } catch(error:CancellationException) {throw error}
             catch(error:java.io.IOException) {throw error}
@@ -558,20 +560,33 @@ class BuilderController(private val application: Application, private val backen
      * One turn: the user's message in the box goes to the lead agent, which answers it, asks something first or starts a
      * build with the specialists it needs. Only a build makes a prompt-history entry and a draft.
      */
-    override fun generate(context: String) = send(context,null)
+    override fun generate(context: String) = send(context,null,null)
     /**
      * Builds the user's latest message although the lead agent answered it or asked about it instead: the user's
      * instruction wins. What the agent worked out (its brief and verdicts) is kept for the specialists.
      */
     override fun buildAnyway(context: String) {
         if(conversation.lastReply()?.kind !in setOf(Conversation.ANSWER,Conversation.ASK)) return
-        conversation.lastUserMessage()?.let { send(context,it) }
+        conversation.lastUserMessage()?.let { send(context,it,null) }
     }
-    /** [forced] is the already answered message to build anyway; otherwise the turn is the text in the box. */
-    private fun send(context: String, forced: String?) {
+    override fun answerForm(context: String, answer: app.pub.core.AskSurface.Answer) {
+        // Only the form of the question PUB is waiting on can be answered.
+        if(conversation.lastReply()?.let { it.kind==Conversation.ASK && it.form!=null }!=true) return
+        send(context,null,answer)
+    }
+    /**
+     * [forced] is the already answered message to build anyway. [formAnswer] is what the user entered in the form of PUB's
+     * question: the turn is then those answers in words, followed by anything typed in the box. Otherwise the turn is the
+     * text in the box.
+     */
+    private fun send(context: String, forced: String?, formAnswer: app.pub.core.AskSurface.Answer?) {
         if(restoring || saving || busy!=null || capturePending!=null || !startBackgroundBuild()) return
         // Snapshot the submitted text/model/app before starting any asynchronous work.
-        val request=forced ?: prompt;val model=selectedModel;val base=editingProject
+        // The text in the box that this turn sends; a turn that goes through empties the box if it still holds it.
+        val typed=if(forced==null) prompt else null
+        val request=forced ?: formAnswer?.let { (it.summary+if(prompt.isBlank()) "" else "\n"+prompt.trim()).take(8000) } ?: prompt
+        val model=selectedModel;val base=editingProject
+        sending=request
         // What the lead agent held back when it answered instead of building, and whether the last turn ended in a reply:
         // a turn that fails or is cancelled leaves that reply (and Build it anyway) where it was.
         val held=heldDecision;val replied=lastTurnReplied
@@ -607,15 +622,16 @@ class BuilderController(private val application: Application, private val backen
                 val basis=draftBasis ?: editingSpec?.takeIf { base!=null && editingProject?.id==base.id }
                     ?.let { EditBasis(it.request,it.brief,it.tests,it.uiPlan) }
                 // The lead agent reads the message first. Told to build anyway, its earlier decision becomes a build.
-                val decision=if(forced!=null) held?.asBuild() ?: AgentDecision.defaultBuild() else decide(model,request,context,talk,existing,basis)
+                val decision=if(forced!=null) held?.asBuild() ?: AgentDecision.defaultBuild() else decide(model,request,context,talk,existing,basis,formAnswer)
                 currentCoroutineContext().ensureActive()
                 // The conversation once this turn's message is part of it; a forced build's message already is.
                 val asked=if(forced!=null) talk else talk.plusUser(request)
                 if(!decision.builds()) {
                     // An answer or a question: nothing is built, so there is no history entry and no new draft.
-                    conversation=asked.plusPub(if(decision.action==AgentDecision.ASK) Conversation.ASK else Conversation.ANSWER,decision.reply)
+                    // A question keeps the form it came with for as long as it is the latest turn.
+                    conversation=if(decision.action==AgentDecision.ASK) asked.plusAsk(decision.reply,decision.form) else asked.plusPub(Conversation.ANSWER,decision.reply)
                     heldDecision=decision;lastTurnReplied=true
-                    if(prompt==request) prompt=""
+                    if(prompt==typed) prompt=""
                     persistDraft()
                     return@operation
                 }
@@ -668,7 +684,7 @@ class BuilderController(private val application: Application, private val backen
                     keepDraftResearch(draftResearch,draftResearchNote,draftPlan,draftPlanNote)
                     conversation=asked.plusPub(Conversation.UNCHANGED,BuildReplies.unchanged(decision,generated.report))
                     lastTurnReplied=true
-                    if(prompt==request) prompt=""
+                    if(prompt==typed) prompt=""
                     persistDraft()
                     return@operation
                 }
@@ -684,7 +700,7 @@ class BuilderController(private val application: Application, private val backen
                 committed=true
                 // The request is now part of the draft (and its history), so the box is ready for the next change.
                 // A failed or cancelled build never gets here and keeps its text for a retry.
-                if(prompt==request) prompt=""
+                if(prompt==typed) prompt=""
                 if(generated.tests?.isEmpty==true) recordDetail(historyId,NO_CHECKS,PromptHistoryStore::recordChecks)
                 // Behavior checks (and any repairs they need) come before the screenshot of the resulting draft.
                 capturePending=checkBehavior(VisualCaptureRequest(generated.bundle,request,model,context,historyId!!,0,base?.id,session))
@@ -708,6 +724,9 @@ class BuilderController(private val application: Application, private val backen
                     lastTurnReplied=replied
                 }
                 throw error
+            } finally {
+                // From here on the message is in the conversation, or the turn is over.
+                if(sending==request) sending=null
             }
         }
     }

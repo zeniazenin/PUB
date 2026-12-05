@@ -77,12 +77,14 @@ import app.pub.builder.BuilderModel
 import app.pub.builder.VisualReview
 import app.pub.core.AppSpec
 import app.pub.core.AppTestSuite
+import app.pub.core.AskSurface
 import app.pub.core.ChecksReport
 import app.pub.core.ContentReport
 import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
 import app.pub.core.ResearchBrief
 import app.pub.hardware.HardwareInventory
+import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,7 +123,8 @@ internal fun buildPhase(busy: String?, buildInProgress: Boolean, capturing: Bool
 /**
  * The builder in three steps, around one conversation with PUB: every message, typed or spoken, goes to PUB's lead
  * agent, which answers a question, asks one of its own or builds. Its reply (what was built and what could not be, or the
- * answer) is shown with the message it answers, and earlier turns stay below.
+ * answer) is shown with the message it answers, and earlier turns stay below. A question may come with a form
+ * ([AskForm]); a tap on its button sends what was entered as the next message.
  * 1. Describe: what to build (or, for a saved app, what to change), or a question. While the first build runs, its
  *    progress replaces the description.
  * 2. Review: the draft, PUB's reply about it, how its checks went, Try it, and Adjust (questions and changes, which build
@@ -185,6 +188,16 @@ fun BuilderScreen(
     val canBuild = ready && builder.prompt.isNotBlank()
     // Build it anyway: the user's instruction wins over PUB's answer or question.
     val buildAnyway: (() -> Unit)? = if (ready) ({ startWithContext(builder::buildAnyway) }) else null
+    // The form PUB sent with its latest question. What the user has entered is kept here, above the steps, so a turn
+    // that fails or is cancelled shows the form again as it was left.
+    val formJson = builder.conversation.lastReply()?.form
+    val formSurface = remember(formJson) { formJson?.let(AskSurface::parseStored) }
+    var formValues by rememberSaveable(formJson) { mutableStateOf(formSurface?.initialData()?.toString()) }
+    val formData = remember(formValues) { formValues?.let { runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull() } }
+    val askForm = formSurface?.let { surface ->
+        AskFormState(surface, formData ?: surface.initialData(), canSend = ready, onChange = { formValues = it.toString() },
+            onAnswer = { answer -> startWithContext { context -> builder.answerForm(context, answer) } })
+    }
 
     Column(Modifier.fillMaxSize()) {
         StepRail(step, building, editing = builder.editingProject != null, Modifier.padding(horizontal = 20.dp)) { target ->
@@ -193,9 +206,9 @@ fun BuilderScreen(
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp)) {
             when (step) {
-                BuildStep.DESCRIBE -> DescribeStep(builder, host, phase, onSettings, onHistory, canBuild, changeBox, buildAnyway)
+                BuildStep.DESCRIBE -> DescribeStep(builder, host, phase, onSettings, onHistory, canBuild, changeBox, buildAnyway, askForm)
                 BuildStep.REVIEW -> ReviewStep(builder, host, draft!!, phase, canBuild, preparing, changeBox, onHistory, onSettings,
-                    onApply = { startWithContext(onGenerate) }, onBuildAnyway = buildAnyway,
+                    onApply = { startWithContext(onGenerate) }, onBuildAnyway = buildAnyway, askForm = askForm,
                     onRetryReview = { startWithContext(builder::retryVisualReview) },
                     onReport = { reporting = it })
                 BuildStep.PUBLISH -> PublishStep(builder, host, draft!!)
@@ -279,7 +292,7 @@ private fun ActionBar(content: @Composable RowScope.() -> Unit) {
  */
 @Composable
 private fun ColumnScope.DescribeStep(builder: BuilderModel, host: HostModel, phase: Int?, onSettings: () -> Unit, onHistory: () -> Unit, canBuild: Boolean,
-                                     changeBox: BringIntoViewRequester, onBuildAnyway: (() -> Unit)?) {
+                                     changeBox: BringIntoViewRequester, onBuildAnyway: (() -> Unit)?, askForm: AskFormState?) {
     val editing = builder.editingProject
     val talk = builder.conversation
     // The latest exchange is the headline only when this turn ended in it; a saved app's older turns stay in the thread.
@@ -304,7 +317,7 @@ private fun ColumnScope.DescribeStep(builder: BuilderModel, host: HostModel, pha
     BusyLine(builder)
     builder.message?.let { Notice(it) }
     builder.visualReviewError?.takeIf { builder.hasBuildResult }?.let { Notice(it, quiet = true) }
-    exchange?.let { ReplyBlock(it, onBuildAnyway) }
+    exchange?.let { ReplyBlock(it, onBuildAnyway, askForm) }
     if (editing != null) {
         builder.editingSpec?.let { Text(specNote(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("edit-spec-note")) }
@@ -322,9 +335,13 @@ private fun ColumnScope.DescribeStep(builder: BuilderModel, host: HostModel, pha
     BuilderMeta(builder, onSettings, onHistory)
 }
 
-/** The message a running turn is about: the text in the box, or the earlier message being built anyway. */
+/**
+ * The message a running turn is about: what was sent (the text in the box, the earlier message being built anyway or the
+ * answers of a form), and once the turn has taken it up, the latest message of the conversation.
+ */
 private fun sentMessage(builder: BuilderModel): String? =
-    builder.prompt.trim().takeIf { it.isNotEmpty() } ?: builder.conversation.lastUserMessage()?.trim()?.takeIf { it.isNotEmpty() }
+    builder.sending?.trim()?.takeIf { it.isNotEmpty() } ?: builder.prompt.trim().takeIf { it.isNotEmpty() }
+        ?: builder.conversation.lastUserMessage()?.trim()?.takeIf { it.isNotEmpty() }
 
 /** PUB's newest reply, and the user's message right before it when there is one. [turns] is how many turns that is. */
 private class Exchange(val asked: Conversation.Turn?, val reply: Conversation.Turn) { val turns get() = if (asked != null) 2 else 1 }
@@ -345,10 +362,11 @@ private fun replyLabel(kind: String) = when (kind) {
 
 /**
  * PUB's reply to the user's latest message, with that message: what was built and what could not be and why, an answer,
- * or a question. After an answer or a question, Build it anyway has PUB build the message as it stands.
+ * or a question. A question that came with a form shows it under the question: the user answers by tapping, or in their
+ * own words in the box below. After an answer or a question, Build it anyway has PUB build the message as it stands.
  */
 @Composable
-private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?) {
+private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?, askForm: AskFormState?) {
     val colors = MaterialTheme.colorScheme
     val reply = exchange.reply
     PubCard(Modifier.fillMaxWidth().testTag("pub-reply")) {
@@ -360,6 +378,11 @@ private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?) {
             }
             Eyebrow(replyLabel(reply.kind))
             Text(reply.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("pub-reply-text"))
+            if (reply.form != null && askForm != null) {
+                HorizontalDivider(color = colors.outlineVariant)
+                AskForm(askForm)
+                Text("Or answer in your own words below.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
             if (reply.kind == Conversation.ANSWER || reply.kind == Conversation.ASK) {
                 PubTextButton(onClick = { onBuildAnyway?.invoke() }, enabled = onBuildAnyway != null, modifier = Modifier.testTag("build-anyway")) { Text("Build it anyway") }
             }
@@ -518,7 +541,7 @@ private fun researchLine(brief: ResearchBrief): String {
 @Composable
 private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft: ProjectBundle, phase: Int?, canBuild: Boolean, preparing: Boolean,
                                    changeBox: BringIntoViewRequester, onHistory: () -> Unit, onSettings: () -> Unit,
-                                   onApply: () -> Unit, onBuildAnyway: (() -> Unit)?, onRetryReview: () -> Unit, onReport: (ReportTarget) -> Unit) {
+                                   onApply: () -> Unit, onBuildAnyway: (() -> Unit)?, askForm: AskFormState?, onRetryReview: () -> Unit, onReport: (ReportTarget) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val editing = builder.editingProject
     val talk = builder.conversation
@@ -532,7 +555,7 @@ private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft
         }
         Text(draft.description, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         // What PUB did with the latest message: the answer to "did it do what I asked?".
-        if (phase == null) exchange?.let { ReplyBlock(it, onBuildAnyway) }
+        if (phase == null) exchange?.let { ReplyBlock(it, onBuildAnyway, askForm) }
         DraftFacts(builder, draft)
         builder.message?.takeIf { phase == null && !it.startsWith("Screen check passed") }?.let { Notice(it) }
         builder.checksError?.let { Notice(it) }

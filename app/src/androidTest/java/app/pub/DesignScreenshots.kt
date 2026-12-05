@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -213,7 +215,7 @@ class DesignScreenshots {
 
     /**
      * The lead agent's question with a form that uses every control of PUB's catalog, with the date and the time dialog
-     * open (docs/ask-forms.md).
+     * open, and the long text field near its limit and full (docs/ask-forms.md).
      */
     @Test fun askForm() {
         AskSurface.parse(ASK_FORM)
@@ -248,6 +250,16 @@ class DesignScreenshots {
                 compose.onNodeWithTag("ask-time-ok").performClick()
                 compose.onNodeWithTag("ask-skip").performScrollTo()
                 shot("27-ask-filled")
+                // A pasted list in the long field: the count appears near the limit, and says so when the field is full.
+                val list = (1..900).joinToString("\n") { "Day $it" }
+                compose.onNodeWithTag("ask-note").performScrollTo().performTextReplacement(list.take(AskSurface.MAX_LONG_VALUE * 9 / 10))
+                compose.onNodeWithTag("ask-go").performScrollTo()
+                compose.onNodeWithTag("ask-note-count", useUnmergedTree = true).assertExists()
+                shot("28-ask-count")
+                compose.onNodeWithTag("ask-note").performTextReplacement(list)
+                compose.onNodeWithTag("ask-go").performScrollTo()
+                compose.onNodeWithTag("ask-note-count", useUnmergedTree = true).assertTextContains("not kept", substring = true)
+                shot("29-ask-full")
             }
         } finally {
             main { controller.close(); BuilderControllers.replaceForTest(previous) }

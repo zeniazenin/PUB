@@ -33,7 +33,7 @@ public final class AskGuide {
             "The catalog is all there is: no Row, List, Card, Tabs, Modal, Divider, Image, Icon, Video, AudioPlayer, links, Markdown, templates or other functions. Labels and texts are written out, never bound or computed.",
             "- Column {children:[ids]}",
             "- Text {text (max " + AskSurface.MAX_TEXT + "), variant?:\"body\"|\"caption\"}: a line of explanation.",
-            "- TextField {label, value, placeholder?, variant?:\"shortText\"|\"longText\"|\"number\"}: the value is a string.",
+            "- TextField {label, value, placeholder?, variant?:\"shortText\"|\"longText\"|\"number\"}: the value is a string of at most " + AskSurface.MAX_VALUE + " characters. A longText field holds up to " + AskSurface.MAX_LONG_VALUE + ": use it when the user should paste or list something. All the text typed into one form shares about " + AskSurface.MAX_LONG_VALUE + " characters, so ask for one long text at a time.",
             "- CheckBox {label, value}: true or false.",
             "- ChoicePicker {label, options:[{label,value}] (1-" + AskSurface.MAX_OPTIONS + "), value, variant?:\"mutuallyExclusive\"|\"multipleSelection\", displayStyle?:\"chips\"|\"checkbox\"}: the value is ALWAYS an array of option values, also when one may be chosen.",
             "- Slider {label, value, min? (0), max, steps?}: a number.",

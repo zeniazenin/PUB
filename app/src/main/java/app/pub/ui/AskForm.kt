@@ -104,14 +104,27 @@ private fun FormText(item: AskSurface.Component, state: AskFormState) {
     val text = AskSurface.text(item, state.data)
     val error = AskSurface.error(item, state.data)
     val long = item.variant == "longText"
+    // What the field may hold now: its own limit, or less when the other answers leave less room in the message.
+    val limit = state.surface.limit(item, state.data)
+    val full = text.length >= limit
+    // The count appears as the limit comes near, so a short answer is not followed around by numbers.
+    val count = if (text.length * 5 >= limit * 4) "${text.length} / $limit" + (if (full) ". Full: anything longer is not kept." else "") else null
     OutlinedTextField(
         value = text,
-        onValueChange = { state.onChange(AskSurface.withText(item, state.data, it)) },
+        onValueChange = { state.onChange(state.surface.typed(item, state.data, it)) },
         label = { Text(item.label) },
         placeholder = if (item.placeholder.isEmpty()) null else ({ Text(item.placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f)) }),
         // An empty field that still needs a value says so quietly; a wrong value is marked as an error.
         isError = error != null && text.isNotBlank(),
-        supportingText = error?.let { message -> { Text(message) } },
+        supportingText = if (error == null && count == null) null else ({
+            Column {
+                error?.let { Text(it) }
+                count?.let {
+                    Text(it, color = if (full) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("${tag(item)}-count"))
+                }
+            }
+        }),
         textStyle = MaterialTheme.typography.bodyLarge,
         singleLine = !long,
         minLines = if (long) 3 else 1,

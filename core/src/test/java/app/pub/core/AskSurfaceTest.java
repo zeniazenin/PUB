@@ -54,6 +54,8 @@ public class AskSurfaceTest {
         assertTrue(AskGuide.TEXT.contains(AskSurface.CATALOG_ID));
         assertTrue(AskGuide.TEXT.contains(AskGuide.EXAMPLE));
         assertTrue("The guide is part of every lead-agent request: " + AskGuide.TEXT.length(), AskGuide.TEXT.length() < 5000);
+        assertTrue(AskGuide.TEXT.contains("at most " + AskSurface.MAX_VALUE + " characters"));
+        assertTrue(AskGuide.TEXT.contains("holds up to " + AskSurface.MAX_LONG_VALUE));
         // What is stored is a v1.0 message under PUB's own catalog, and reads back as itself.
         String stored = surface.toJson();
         assertEquals(stored, AskSurface.parse(stored).toJson());
@@ -304,7 +306,7 @@ public class AskSurfaceTest {
         assertEquals("Anything", t.placeholder);
 
         assertEquals("two words \nnext", AskSurface.text(t, AskSurface.withText(t, data, "two\u0000 words​ \nnext")));
-        assertEquals(AskSurface.MAX_VALUE, AskSurface.text(t, AskSurface.withText(t, data, "x".repeat(5000))).length());
+        assertEquals("A long text field holds a pasted list", AskSurface.MAX_LONG_VALUE, AskSurface.text(t, AskSurface.withText(t, data, "x".repeat(9000))).length());
         assertEquals("", AskSurface.text(t, AskSurface.withText(t, data, null)));
         assertTrue(AskSurface.checked(on, AskSurface.withChecked(on, data, true)));
 
@@ -444,7 +446,75 @@ public class AskSurfaceTest {
             data = AskSurface.withText(item, data, "v".repeat(10_000));
         }
         String summary = surface.answer(item(surface, "go"), data, "t").summary;
-        assertTrue("" + summary.length(), summary.length() <= Conversation.MAX_USER_TEXT - 1000);
+        assertTrue("" + summary.length(), summary.length() <= AskSurface.MAX_ANSWER);
         assertEquals(AskSurface.MAX_INPUTS, summary.split("\n").length);
+    }
+
+    @Test public void textFieldsHaveTheirOwnLimitAndShareTheRoomOfOneMessage() {
+        assertEquals("The box under the form keeps 1000 characters of the message", Conversation.MAX_USER_TEXT - 1000, AskSurface.MAX_ANSWER);
+        AskSurface two = AskSurface.parse(form("{}",
+                "{'id':'s','component':'TextField','label':'Name','value':{'@path':'/s'}}",
+                "{'id':'l','component':'TextField','label':'List','variant':'longText','value':{'@path':'/l'}}"));
+        Component s = item(two, "s"), l = item(two, "l");
+        JsonObject data = two.initialData();
+        assertEquals(AskSurface.MAX_VALUE, two.limit(s, data));
+        assertEquals(AskSurface.MAX_LONG_VALUE, two.limit(l, data));
+        data = two.typed(l, two.typed(s, data, "x".repeat(9000)), "y\n".repeat(9000));
+        assertEquals(AskSurface.MAX_VALUE, AskSurface.text(s, data).length());
+        assertEquals(AskSurface.MAX_LONG_VALUE, AskSurface.text(l, data).length());
+        assertTrue("A pasted list keeps its lines", AskSurface.text(l, data).startsWith("y\ny\ny\n"));
+        assertEquals("A full field can be edited, not lengthened", AskSurface.MAX_LONG_VALUE, two.limit(l, data));
+        assertEquals("y\u0000z", "yz", AskSurface.text(l, two.typed(l, data, "y\u0000z")));
+        assertTrue(two.answer(item(two, "go"), data, "t").summary.length() <= AskSurface.MAX_ANSWER);
+
+        // Eight long fields, each stuffed far past its limit: the first takes what the message has room for.
+        String[] fields = new String[AskSurface.MAX_INPUTS];
+        for (int i = 0; i < fields.length; i++) fields[i] = "{'id':'f" + i + "','component':'TextField','variant':'longText','label':'" + "L".repeat(400) + "','value':{'@path':'/f" + i + "'}}";
+        AskSurface eight = AskSurface.parse(form("{}", fields));
+        JsonObject filled = eight.initialData();
+        for (Component item : eight.items) if (item.isInput()) filled = eight.typed(item, filled, "v".repeat(10_000));
+        String summary = eight.answer(item(eight, "go"), filled, "t").summary;
+        assertTrue("" + summary.length(), summary.length() <= AskSurface.MAX_ANSWER);
+        assertTrue("The room is used: " + summary.length(), summary.length() > AskSurface.MAX_ANSWER - 100);
+        Component first = item(eight, "f0"), last = item(eight, "f7");
+        assertTrue(AskSurface.text(first, filled).length() > 5000);
+        // An empty field is written "(left empty)", so every field may hold at least that much.
+        assertEquals("(left empty)".length(), AskSurface.text(last, filled).length());
+        // Nothing a field holds is ever cut by editing it, and what one field gives up the others can use.
+        for (Component item : eight.items) if (item.isInput()) {
+            assertEquals(AskSurface.text(item, filled).length(), eight.limit(item, filled));
+            assertEquals(filled, eight.typed(item, filled, AskSurface.text(item, filled)));
+        }
+        JsonObject freed = eight.typed(first, filled, "short");
+        assertTrue(eight.limit(last, freed) > 5000);
+
+        // A picker counts as the longest answer it can give, so choosing everything later cannot push the answer over.
+        StringBuilder options = new StringBuilder("[");
+        for (int i = 0; i < AskSurface.MAX_OPTIONS; i++) options.append(i == 0 ? "" : ",").append("{'label':'").append((char) ('a' + i)).append("o".repeat(AskSurface.MAX_OPTION_LABEL - 1)).append("','value':'v").append(i).append("'}");
+        options.append(']');
+        AskSurface mixed = AskSurface.parse(bare("{}", "'l','m','n','on','go','other'",
+                "{'id':'l','component':'TextField','variant':'longText','label':'List','value':{'@path':'/l'}},"
+                + "{'id':'m','component':'ChoicePicker','label':'Which','variant':'multipleSelection','options':" + options + ",'value':{'@path':'/m'}},"
+                + "{'id':'n','component':'ChoicePicker','label':'More','variant':'multipleSelection','options':" + options + ",'value':{'@path':'/n'}},"
+                + "{'id':'on','component':'CheckBox','label':'Sure','value':{'@path':'/on'}},"
+                + "{'id':'other','component':'Button','child':'otherText','action':{'event':{'name':'other'}}},"
+                + "{'id':'otherText','component':'Text','text':'" + "B".repeat(AskSurface.MAX_BUTTON_LABEL) + "'}," + GO));
+        Component list = item(mixed, "l");
+        JsonObject chosen = mixed.typed(list, mixed.initialData(), "v".repeat(10_000));
+        int held = AskSurface.text(list, chosen).length();
+        assertTrue("Room is kept for the pickers: " + held, held < AskSurface.MAX_LONG_VALUE && held > 4000);
+        for (String picker : new String[] {"m", "n"}) for (int i = 0; i < AskSurface.MAX_OPTIONS; i++) chosen = AskSurface.withOption(item(mixed, picker), chosen, "v" + i);
+        chosen = AskSurface.withChecked(item(mixed, "on"), chosen, true);
+        String most = mixed.answer(item(mixed, "other"), chosen, "t").summary;
+        assertTrue("" + most.length(), most.length() <= AskSurface.MAX_ANSWER && most.length() > AskSurface.MAX_ANSWER - 100);
+        assertTrue(most.endsWith("\nChosen: " + "B".repeat(AskSurface.MAX_BUTTON_LABEL)));
+        assertEquals(held, AskSurface.text(list, chosen).length());
+
+        // The fullest form there can be around one text field still leaves that field its whole limit.
+        String[] around = new String[AskSurface.MAX_INPUTS];
+        for (int i = 0; i < around.length - 1; i++) around[i] = "{'id':'p" + i + "','component':'ChoicePicker','label':'" + "P".repeat(AskSurface.MAX_LABEL) + "','variant':'multipleSelection','options':" + options + ",'value':{'@path':'/p" + i + "'}}";
+        around[around.length - 1] = "{'id':'t','component':'TextField','label':'" + "T".repeat(AskSurface.MAX_LABEL) + "','value':{'@path':'/t'}}";
+        AskSurface crowded = AskSurface.parse(form("{}", around));
+        assertEquals(AskSurface.MAX_VALUE, crowded.limit(item(crowded, "t"), crowded.initialData()));
     }
 }

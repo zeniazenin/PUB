@@ -70,8 +70,15 @@ public final class AskSurface {
     public static final int MAX_LABEL = 120;
     public static final int MAX_OPTION_LABEL = 60;
     public static final int MAX_BUTTON_LABEL = 40;
-    /** Characters the user may type into one text field. */
+    /** Characters the user may type into one text field, and the most a starting value keeps. */
     public static final int MAX_VALUE = 600;
+    /** Characters the user may type or paste into a longText field: a list, a few paragraphs. */
+    public static final int MAX_LONG_VALUE = 6000;
+    /**
+     * The longest message a form's answers make ({@link Answer#summary}). An answer is one user message, so this leaves
+     * room in it for what the user also types in the message box. Text fields share it: see {@link #limit}.
+     */
+    public static final int MAX_ANSWER = Conversation.MAX_USER_TEXT - 1000;
     public static final int MAX_CHECKS = 4;
     public static final int MAX_CONTEXT = 12;
     private static final int MAX_ID = 40, MAX_NAME = 80, MAX_PATH_DEPTH = 4, MAX_NESTING = 6, MAX_MESSAGES = 4, MAX_STEPS = 1000;
@@ -498,10 +505,60 @@ public final class AskSurface {
         return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber() ? value.getAsDouble() : input.min;
     }
 
-    /** {@code data} with the TextField's text; control characters are removed and the length is limited. */
+    /**
+     * {@code data} with the TextField's text; control characters are removed and the text is cut at the field's own
+     * limit. A form on screen uses {@link #typed}, which also keeps the whole answer within one message.
+     */
     public static JsonObject withText(Component input, JsonObject data, String text) {
         String cleaned = uncontrolled(text);
-        return with(data, input.path, new JsonPrimitive(cleaned.length() > MAX_VALUE ? cleaned.substring(0, MAX_VALUE) : cleaned));
+        int limit = ownLimit(input);
+        return with(data, input.path, new JsonPrimitive(cleaned.length() > limit ? cleaned.substring(0, limit) : cleaned));
+    }
+
+    /** The most one text field may hold, whatever else is in the form. */
+    public static int ownLimit(Component input) { return "longText".equals(input.variant) ? MAX_LONG_VALUE : MAX_VALUE; }
+
+    /**
+     * The most characters the TextField {@code input} may hold now: its own limit, or less when the form's other
+     * answers leave less room in the message ({@link #MAX_ANSWER}). The other text fields count as they are filled
+     * in; a picker, a check box, a slider and a date count as the longest answer they can give, so that changing one
+     * of them later never pushes the answer over. Never less than what the field already holds: a form whose
+     * starting values are over the budget keeps them, and nothing can be added.
+     */
+    public int limit(Component input, JsonObject data) {
+        int used = 0, buttons = 0, longestButton = 0;
+        for (Component item : items) {
+            if (item.isButton()) { buttons++; longestButton = Math.max(longestButton, item.label.length()); }
+            if (!item.isInput()) continue;
+            // The label, ": " and the line break before the next line.
+            used += item.label.length() + 3;
+            if (item == input) continue;
+            used += TEXT_FIELD.equals(item.type) ? Math.max(EMPTY.length(), text(item, data).length()) : longestDisplay(item);
+        }
+        if (buttons > 1) used += CHOSEN.length() + longestButton;
+        return Math.max(text(input, data).length(), Math.min(ownLimit(input), MAX_ANSWER - used));
+    }
+
+    /** {@code data} with what the user typed into the TextField, cut at {@link #limit}; control characters are removed. */
+    public JsonObject typed(Component input, JsonObject data, String text) {
+        String cleaned = uncontrolled(text);
+        int limit = limit(input, data);
+        return with(data, input.path, new JsonPrimitive(cleaned.length() > limit ? cleaned.substring(0, limit) : cleaned));
+    }
+
+    /** The longest {@link #display} of an input that is not a text field. */
+    private static int longestDisplay(Component input) {
+        switch (input.type) {
+            case CHECK_BOX: return 3;
+            case CHOICE_PICKER: {
+                int all = 0, longest = 0;
+                for (Option option : input.options) { all += option.label.length() + 2; longest = Math.max(longest, option.label.length()); }
+                return Math.max(NONE_CHOSEN.length(), input.multiple() ? all : longest);
+            }
+            // A number as it is written out, and "2026-12-05 14:30".
+            case SLIDER: return 24;
+            default: return 16;
+        }
     }
 
     public static JsonObject withChecked(Component input, JsonObject data, boolean checked) {
@@ -647,17 +704,19 @@ public final class AskSurface {
     }
 
     /** How an input's value reads in the answer. */
+    private static final String EMPTY = "(left empty)", NONE_CHOSEN = "(none chosen)", CHOSEN = "\nChosen: ";
+
     public String display(Component input, JsonObject data) {
         switch (input.type) {
             case CHECK_BOX: return checked(input, data) ? "yes" : "no";
             case CHOICE_PICKER: {
                 List<String> chosen = chosen(input, data), labels = new ArrayList<>();
                 for (Option option : input.options) if (chosen.contains(option.value)) labels.add(option.label);
-                return labels.isEmpty() ? "(none chosen)" : String.join(", ", labels);
+                return labels.isEmpty() ? NONE_CHOSEN : String.join(", ", labels);
             }
             case SLIDER: return numeral(number(input, data)).getAsString();
             case DATE_TIME: { String value = text(input, data); return value.isEmpty() ? "(not set)" : value.replace('T', ' '); }
-            default: { String value = text(input, data).strip(); return value.isEmpty() ? "(left empty)" : value; }
+            default: { String value = text(input, data).strip(); return value.isEmpty() ? EMPTY : value; }
         }
     }
 
@@ -678,7 +737,7 @@ public final class AskSurface {
         }
         // With several buttons the one tapped is part of the answer; without inputs it is the answer.
         if (summary.length() == 0) summary.append(button.label);
-        else if (buttons > 1) summary.append("\nChosen: ").append(button.label);
+        else if (buttons > 1) summary.append(CHOSEN).append(button.label);
         JsonObject context = new JsonObject();
         for (Map.Entry<String, JsonElement> entry : button.context.entrySet()) {
             JsonElement value = entry.getValue();

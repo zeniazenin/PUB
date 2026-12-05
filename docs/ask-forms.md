@@ -55,7 +55,7 @@ Birds to list first: Robin
 |---|---|---|
 | `Column` | `children` (ids) | none; nested Columns are drawn as one list |
 | `Text` | `text`, `variant` (`body`, `caption`) | none; plain text, no Markdown |
-| `TextField` | `label`, `value`, `placeholder`, `variant` (`shortText`, `longText`, `number`) | string, at most 600 characters |
+| `TextField` | `label`, `value`, `placeholder`, `variant` (`shortText`, `longText`, `number`) | string, at most 600 characters; 6,000 for `longText` |
 | `CheckBox` | `label`, `value` | boolean |
 | `ChoicePicker` | `label`, `options` (1–12), `value`, `variant` (`mutuallyExclusive`, `multipleSelection`), `displayStyle` (`chips`, `checkbox`) | array of option values |
 | `Slider` | `label`, `value`, `min` (0), `max`, `steps` | number |
@@ -64,7 +64,9 @@ Birds to list first: Robin
 
 Checks (`@checks`) on inputs and buttons use four functions: `required`, `length`, `numeric`, `email`. An input shows the message of its first failing check. A button with a failing check cannot be tapped and shows the reason; it answers to its own checks only, as the protocol defines.
 
-Limits: 8 inputs, 3 buttons, 16 texts, inputs and buttons together, and 12,000 characters for the stored form. A Slider's range lies within ±1,000,000,000; dates lie in the years 1900–2100 (what a date picker shows), and a date outside them counts as no date. These bounds are enforced in `core`, so the controls that draw a form only ever get values the validator accepted.
+Limits: 8 inputs, 3 buttons, 16 texts, inputs and buttons together, and 12,000 characters for the stored form.
+
+An answer is one user message of at most 8,000 characters, and 1,000 of them are kept for what the user types in the box under the form. So the form's answers together are at most 7,000 characters (`AskSurface.MAX_ANSWER`), and the text fields share that room: a field may hold its own limit, or less when the other answers leave less (`AskSurface.limit`). A picker, a check box, a slider and a date count as the longest answer they can give, so choosing more options later never pushes the answer over. One long text field next to a few short inputs gets its full 6,000 characters; a second long field gets what the first left. A field shows a count ("5412 / 6000") once it is four fifths full, and says that anything longer is not kept when it is full. Line breaks in a long field are kept. A starting value the agent sends is still cut at 600 characters. A Slider's range lies within ±1,000,000,000; dates lie in the years 1900–2100 (what a date picker shows), and a date outside them counts as no date. These bounds are enforced in `core`, so the controls that draw a form only ever get values the validator accepted.
 
 ### What is deliberately not in it
 
@@ -88,7 +90,7 @@ There is no retry for an invalid form. A second model call for a nicer question 
 ## Implementation areas
 
 - `core`: `AskSurface` (validation, the data model, checks, the answer, the stored form), `AskGuide` (the catalog text and example in the lead agent's instructions), `AgentDecision.form`, `Conversation.Turn.form` and `plusAsk`.
-- `builder/BuildAgent`: the guide in the instructions (about 3,900 characters per lead-agent request) and the form's report in the input. `BuilderController.answerForm`, `BuilderState.sending`.
+- `builder/BuildAgent`: the guide in the instructions (about 4,100 characters per lead-agent request) and the form's report in the input. `BuilderController.answerForm`, `BuilderState.sending`.
 - `ui/AskForm.kt`: one control per component. `ui/BuilderScreen.kt`: the form under the question; what was entered is held above the steps, so a failed or cancelled turn shows the form as it was left.
 - `builder/BuildDraftStore`: reading a stored conversation required a JSON object although it is written as an array, so a draft with a conversation could not be restored. Fixed here.
 
@@ -105,4 +107,4 @@ There is no retry for an invalid form. A second model call for a nicer question 
   - Four messages that need a fact only the user has ("Make me an app", birthdays to fill in, two currencies with a rate, a class vocabulary list): it asked each time, each time with a form, and all four forms were valid (chips with a text field; three text fields; one long text field, twice). None was dropped. Each has a button held by a check until the needed input is filled in. They were drawn on the phone and looked at.
   - Answering the first of these forms as a tap on its button would led to a build of what was chosen.
   - This is a small sample of one model. It does not show how often a form would be dropped as invalid over many turns.
-- **Known limit found in the live run:** two of the four forms asked the user to paste a list into a long text field. A typed value is cut at 600 characters (`AskSurface.MAX_VALUE`) without telling the user. The message box under the form takes 8,000.
+- Found in the live run and fixed afterwards: two of the four forms asked the user to paste a list into a long text field, and a typed value was cut at 600 characters without telling the user. A long text field now holds 6,000 characters within the answer's 7,000, and a field shows its count and says so when it is full (see Limits). `AskSurfaceTest` covers the shared room (eight long fields overfilled; long text first and every option of two pickers chosen afterwards); `BuildAgentFlowTest` covers the count on the screen. On the phone (December 5, 2026) that test passes, and `DesignScreenshots#askForm` now also pastes a list into the long field and saves two more screenshots (`28-ask-count`, `29-ask-full`): the count reads "5400 / 6000" in the ordinary colour, then "6000 / 6000. Full: anything longer is not kept." in the error colour on one line, and the list keeps its lines. A count shown together with a check's message was not looked at. The whole device suite passes with this change (149 tests: 135 passed, 14 skipped by their own preconditions). What the user has typed lives in the screen's saved state as it is, not in the draft, so it is not cut again when the screen is restored. The agent's instructions now state these limits; **no live turn has been run since that change.**

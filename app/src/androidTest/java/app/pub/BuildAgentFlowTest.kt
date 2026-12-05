@@ -302,7 +302,12 @@ class BuildAgentFlowTest {
             compose.onNodeWithTag("ask-kind-play").performScrollTo().performClick()
             compose.onNodeWithTag("ask-kind-play").assertIsSelected()
             compose.onNodeWithTag("ask-kind-journal").assertIsNotSelected()
-            compose.onNodeWithTag("ask-birds").performScrollTo().performTextInput("Robin")
+            // A field stops at its limit and says so; the count goes away again for a short answer.
+            compose.onNodeWithTag("ask-birds").performScrollTo().performTextInput("x".repeat(AskSurface.MAX_VALUE + 50))
+            compose.onNodeWithTag("ask-birds-count", useUnmergedTree = true)
+                .assertTextContains("${AskSurface.MAX_VALUE} / ${AskSurface.MAX_VALUE}", substring = true).assertTextContains("not kept", substring = true)
+            compose.onNodeWithTag("ask-birds").performTextReplacement("Robin")
+            compose.onNodeWithTag("ask-birds-count", useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithTag("ask-birds").assertTextContains("Robin")
             compose.onNodeWithTag("ask-go").performScrollTo().assertTextContains("Build it")
             // Answering in words and building anyway stay possible.

@@ -79,6 +79,7 @@ import app.pub.core.AppSpec
 import app.pub.core.AppTestSuite
 import app.pub.core.ChecksReport
 import app.pub.core.ContentReport
+import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
 import app.pub.core.ResearchBrief
 import app.pub.hardware.HardwareInventory
@@ -89,8 +90,13 @@ import kotlinx.coroutines.withContext
 /** The builder's three steps, in the order a user goes through them. */
 enum class BuildStep(val label: String) { DESCRIBE("Describe"), REVIEW("Review"), PUBLISH("Publish") }
 
-/** The phases of a build, as BuilderController reports them in its busy text. */
-internal val BUILD_PHASES = listOf("Research", "Plan screens", "Build", "Test behavior", "Check the screen")
+/**
+ * The phases of a turn that builds, as BuilderController reports them in its busy text. The first one is the lead agent
+ * reading the message; a turn it answers or asks about ends there.
+ */
+internal val BUILD_PHASES = listOf("Understand", "Research", "Plan screens", "Build", "Test behavior", "Check the screen")
+/** The lead agent is reading the message; nothing is being built yet. */
+internal const val PHASE_READING = 0
 
 /**
  * Which phase of [BUILD_PHASES] a build is in, from the controller's busy text (the same labels the build notification
@@ -98,24 +104,28 @@ internal val BUILD_PHASES = listOf("Research", "Plan screens", "Build", "Test be
  */
 internal fun buildPhase(busy: String?, buildInProgress: Boolean, capturing: Boolean): Int? {
     val text = busy?.lowercase()
+    val last = BUILD_PHASES.lastIndex
     return when {
-        text == null -> if (buildInProgress || capturing) 4 else null
-        "research" in text -> 0
-        "planning" in text -> 1
-        "building your app" in text -> 2
-        "testing" in text || "fixing app behavior" in text -> 3
-        "checking screen" in text || "fixing visual" in text || "background review" in text || "rendering" in text -> 4
-        buildInProgress || capturing -> 4
+        text == null -> if (buildInProgress || capturing) last else null
+        "reading your message" in text -> PHASE_READING
+        "research" in text -> 1
+        "planning" in text -> 2
+        "building your app" in text -> 3
+        "testing" in text || "fixing app behavior" in text -> 4
+        "checking screen" in text || "fixing visual" in text || "background review" in text || "rendering" in text -> last
+        buildInProgress || capturing -> last
         else -> null
     }
 }
 
 /**
- * The builder in three steps:
- * 1. Describe: what to build (or, for a saved app, what to change), typed or spoken. While the first build runs, its
+ * The builder in three steps, around one conversation with PUB: every message, typed or spoken, goes to PUB's lead
+ * agent, which answers a question, asks one of its own or builds. Its reply (what was built and what could not be, or the
+ * answer) is shown with the message it answers, and earlier turns stay below.
+ * 1. Describe: what to build (or, for a saved app, what to change), or a question. While the first build runs, its
  *    progress replaces the description.
- * 2. Review: the draft, how its checks went, Try it, and Adjust (changes by prompt or voice, which build on the draft).
- *    How it was built (research, screen plan, checks, visual review) is folded away below.
+ * 2. Review: the draft, PUB's reply about it, how its checks went, Try it, and Adjust (questions and changes, which build
+ *    on the draft). How it was built (research, screen plan, checks, screen check) is folded away below.
  * 3. Publish: what saving does, then Save. Saving opens the app once, as Save in a preview does.
  * The step follows the builder's state, so returning from a notification lands on the right one; only going on from
  * Review to Publish is the user's choice, and it resets when the draft changes.
@@ -154,7 +164,9 @@ fun BuilderScreen(
         }
     }
     val draft = builder.draft
-    val phase = buildPhase(builder.busy, builder.buildInProgress, builder.capturePending != null)
+    // A turn that ended in a reply has nothing left to show as progress while its result is being stored.
+    val phase = if (builder.lastTurnReplied && builder.busy == null && builder.capturePending == null) null
+        else buildPhase(builder.busy, builder.buildInProgress, builder.capturePending != null)
     val building = phase != null
     val idle = builder.busy == null && builder.capturePending == null && !builder.buildInProgress
     var publishing by rememberSaveable(builder.draftHistoryId) { mutableStateOf(false) }
@@ -169,7 +181,10 @@ fun BuilderScreen(
             onChangesRevealed()
         }
     }
-    val canBuild = builder.account != null && builder.selectedModel.isNotBlank() && !preparing && builder.prompt.isNotBlank() && idle
+    val ready = builder.account != null && builder.selectedModel.isNotBlank() && !preparing && idle
+    val canBuild = ready && builder.prompt.isNotBlank()
+    // Build it anyway: the user's instruction wins over PUB's answer or question.
+    val buildAnyway: (() -> Unit)? = if (ready) ({ startWithContext(builder::buildAnyway) }) else null
 
     Column(Modifier.fillMaxSize()) {
         StepRail(step, building, editing = builder.editingProject != null, Modifier.padding(horizontal = 20.dp)) { target ->
@@ -178,9 +193,9 @@ fun BuilderScreen(
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp)) {
             when (step) {
-                BuildStep.DESCRIBE -> DescribeStep(builder, host, phase, onSettings, onHistory, canBuild, changeBox)
+                BuildStep.DESCRIBE -> DescribeStep(builder, host, phase, onSettings, onHistory, canBuild, changeBox, buildAnyway)
                 BuildStep.REVIEW -> ReviewStep(builder, host, draft!!, phase, canBuild, preparing, changeBox, onHistory, onSettings,
-                    onApply = { startWithContext(onGenerate) },
+                    onApply = { startWithContext(onGenerate) }, onBuildAnyway = buildAnyway,
                     onRetryReview = { startWithContext(builder::retryVisualReview) },
                     onReport = { reporting = it })
                 BuildStep.PUBLISH -> PublishStep(builder, host, draft!!)
@@ -188,10 +203,10 @@ fun BuilderScreen(
         }
         ActionBar {
             when (step) {
-                BuildStep.DESCRIBE -> if (building) PubOutlinedButton(onClick = builder::cancel, modifier = Modifier.fillMaxWidth().testTag("cancel-build")) { Text("Cancel build") }
+                BuildStep.DESCRIBE -> if (building) PubOutlinedButton(onClick = builder::cancel, modifier = Modifier.fillMaxWidth().testTag("cancel-build")) { Text(if (phase == PHASE_READING) "Cancel" else "Cancel build") }
                     else PubButton(onClick = { startWithContext(onGenerate) }, enabled = canBuild, modifier = Modifier.fillMaxWidth().testTag("generate")) {
                         Icon(PubIcons.Spark, null, Modifier.size(18.dp)); Spacer(Modifier.width(10.dp))
-                        Text(if (builder.editingProject != null) "Build changes" else "Build app")
+                        Text("Send")
                     }
                 BuildStep.REVIEW -> if (building) PubOutlinedButton(onClick = builder::cancel, modifier = Modifier.fillMaxWidth().testTag("cancel-build")) { Text("Cancel") }
                     else {
@@ -258,48 +273,116 @@ private fun ActionBar(content: @Composable RowScope.() -> Unit) {
     }
 }
 
-/** Step 1: what to build or change. While the first build runs, its progress takes the description's place. */
+/**
+ * Step 1: what to build or change, or a question. While PUB reads the message or the first build runs, that takes the
+ * description's place; a reply that built nothing (an answer, a question, an unchanged app) is shown above the box.
+ */
 @Composable
 private fun ColumnScope.DescribeStep(builder: BuilderModel, host: HostModel, phase: Int?, onSettings: () -> Unit, onHistory: () -> Unit, canBuild: Boolean,
-                                     changeBox: BringIntoViewRequester) {
+                                     changeBox: BringIntoViewRequester, onBuildAnyway: (() -> Unit)?) {
     val editing = builder.editingProject
+    val talk = builder.conversation
+    // The latest exchange is the headline only when this turn ended in it; a saved app's older turns stay in the thread.
+    val exchange = latestExchange(talk)?.takeIf { builder.lastTurnReplied }
+    val asked = exchange?.reply?.kind == Conversation.ASK
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Eyebrow(if (editing != null) "Edit · ${editing.bundle.name}" else "New app")
-        Text(when { phase != null -> "Building it now"; editing != null -> "What should change?"; else -> "What should we build?" },
+        Text(when { phase == PHASE_READING -> "Reading your message"; phase != null -> "Building it now"; editing != null -> "What should change?"; else -> "What should we build?" },
             style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
         Text(when {
-            phase != null -> "Research, a screen plan, the build, behavior checks and a visual check. You can leave PUB; it notifies you when the draft is ready."
-            editing != null -> "Describe the change. PUB builds on the app's code, saved research and checks; its data and photos stay on your phone."
-            else -> "Say what it's for, what you put in and what it should show. PUB researches similar apps, plans the screens and tests the result."
+            phase == PHASE_READING -> "PUB works out whether to answer, ask you something first or start building."
+            phase != null -> "Research, a screen plan, the build, behavior checks and a screen check. You can leave PUB; it notifies you when the draft is ready."
+            editing != null -> "Describe the change, or ask about the app. PUB builds on the app's code, saved research and what was said before; its data and photos stay on your phone."
+            else -> "Say what it's for, what you put in and what it should show, or ask what's possible. PUB does what you ask and tells you plainly what it can't do."
         }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (phase != null) {
-        BuildProgress(builder, phase)
-        Notice(builder.prompt.takeIf { it.isNotBlank() }?.let { "“${it.trim()}”" }, quiet = true)
+        if (phase == PHASE_READING) ReadingLine() else BuildProgress(builder, phase)
+        Notice(sentMessage(builder)?.let { "“$it”" }, quiet = true)
         return
     }
     BusyLine(builder)
     builder.message?.let { Notice(it) }
     builder.visualReviewError?.takeIf { builder.hasBuildResult }?.let { Notice(it, quiet = true) }
+    exchange?.let { ReplyBlock(it, onBuildAnyway) }
     if (editing != null) {
         builder.editingSpec?.let { Text(specNote(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("edit-spec-note")) }
             ?: builder.editingSpecNote?.let { Notice(it, quiet = true) }
     }
-    PromptBox(builder, host, label = if (editing != null) "What would you like to change?" else "What would you like to build?",
+    PromptBox(builder, host, label = when { asked -> "Your answer"; editing != null -> "What would you like to change?"; else -> "What would you like to build?" },
         placeholder = if (editing != null) "Add a reset button and make the result easier to read" else "A tip calculator with bill amount, tip percentage and number of people",
-        voiceLabel = if (editing != null) "Speak a change" else "Speak your idea", minLines = 6, modifier = Modifier.bringIntoViewRequester(changeBox))
-    if(builder.hasBuildResult) PubTextButton(onClick=builder::clearDraft,enabled=builder.busy==null) {Text("Dismiss build result")}
+        voiceLabel = if (editing != null) "Speak a change" else "Speak your idea", minLines = if (exchange != null) 3 else 6, modifier = Modifier.bringIntoViewRequester(changeBox))
+    Text("Instructions and questions both work. PUB builds only when you ask for something to be made or changed.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    ConversationThread(talk, shownAbove = exchange?.turns ?: 0)
+    if (builder.hasBuildResult || exchange != null) PubTextButton(onClick = builder::clearDraft, enabled = builder.busy == null, modifier = Modifier.testTag("start-over")) {
+        Text(if (exchange != null) "Start over" else "Dismiss build result")
+    }
     BuilderMeta(builder, onSettings, onHistory)
 }
 
+/** The message a running turn is about: the text in the box, or the earlier message being built anyway. */
+private fun sentMessage(builder: BuilderModel): String? =
+    builder.prompt.trim().takeIf { it.isNotEmpty() } ?: builder.conversation.lastUserMessage()?.trim()?.takeIf { it.isNotEmpty() }
+
+/** PUB's newest reply, and the user's message right before it when there is one. [turns] is how many turns that is. */
+private class Exchange(val asked: Conversation.Turn?, val reply: Conversation.Turn) { val turns get() = if (asked != null) 2 else 1 }
+
+/** The latest exchange, or null while the conversation is empty or ends with a message PUB has not replied to. */
+private fun latestExchange(talk: Conversation): Exchange? {
+    val turns = talk.turns
+    val reply = turns.lastOrNull()?.takeUnless { it.fromUser() } ?: return null
+    return Exchange(turns.getOrNull(turns.size - 2)?.takeIf { it.fromUser() }, reply)
+}
+
+private fun replyLabel(kind: String) = when (kind) {
+    Conversation.ASK -> "PUB asks"
+    Conversation.ANSWER -> "PUB answers"
+    Conversation.UNCHANGED -> "PUB · no change made"
+    else -> "PUB · what was built"
+}
+
 /**
- * The description or change, with voice dictation and a character count. Dictation only adds text; nothing is built
- * until the user taps the build button.
+ * PUB's reply to the user's latest message, with that message: what was built and what could not be and why, an answer,
+ * or a question. After an answer or a question, Build it anyway has PUB build the message as it stands.
+ */
+@Composable
+private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val reply = exchange.reply
+    PubCard(Modifier.fillMaxWidth().testTag("pub-reply")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            exchange.asked?.let { asked ->
+                Eyebrow("You")
+                Text(asked.text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                HorizontalDivider(color = colors.outlineVariant)
+            }
+            Eyebrow(replyLabel(reply.kind))
+            Text(reply.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("pub-reply-text"))
+            if (reply.kind == Conversation.ANSWER || reply.kind == Conversation.ASK) {
+                PubTextButton(onClick = { onBuildAnyway?.invoke() }, enabled = onBuildAnyway != null, modifier = Modifier.testTag("build-anyway")) { Text("Build it anyway") }
+            }
+        }
+    }
+}
+
+/** PUB is reading the message: one quiet line, because a reply takes seconds and may build nothing. */
+@Composable
+private fun ReadingLine() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("reading-message")) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.primary)
+        Text("Reading your message…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * The message to PUB (a description, a change or a question), with voice dictation and a character count. Dictation
+ * only adds text; nothing is sent until the user taps Send.
  */
 @Composable
 private fun PromptBox(builder: BuilderModel, host: HostModel, label: String, placeholder: String, voiceLabel: String, minLines: Int,
-                      modifier: Modifier = Modifier, addedMessage: String = "Voice text added. Review or edit it before building.") {
+                      modifier: Modifier = Modifier, addedMessage: String = "Voice text added. Review or edit it before sending.") {
     val idle = builder.busy == null && builder.capturePending == null && !builder.buildInProgress
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
@@ -384,7 +467,7 @@ private fun Notice(text: String?, quiet: Boolean = false) {
     }
 }
 
-/** The running build as its five phases: done ones checked, the current one lit, with what research and planning found. */
+/** The running build as its phases: done ones checked, the current one lit, with what research and planning found. */
 @Composable
 private fun BuildProgress(builder: BuilderModel, phase: Int) {
     val colors = MaterialTheme.colorScheme
@@ -403,8 +486,8 @@ private fun BuildProgress(builder: BuilderModel, phase: Int) {
                         Text(name, style = MaterialTheme.typography.titleSmall, color = if (done || active) colors.onSurface else colors.onSurfaceVariant)
                         val detail = when {
                             active -> builder.busy ?: "Checking the preview in the background…"
-                            index == 0 && done -> builder.researchBrief?.let { researchLine(it) } ?: builder.researchNote
-                            index == 1 && done -> builder.uiPlan?.let { "${it.screens.size} ${if (it.screens.size == 1) "screen" else "screens"} planned" } ?: builder.uiPlanNote
+                            index == 1 && done -> builder.researchBrief?.let { researchLine(it) } ?: builder.researchNote
+                            index == 2 && done -> builder.uiPlan?.let { "${it.screens.size} ${if (it.screens.size == 1) "screen" else "screens"} planned" } ?: builder.uiPlanNote
                             else -> null
                         }
                         detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -428,50 +511,56 @@ private fun researchLine(brief: ResearchBrief): String {
 }
 
 /**
- * Step 2: the draft, how it checked out, Adjust (changes that build on the draft) and, folded away, how it was built.
+ * Step 2: the draft, PUB's reply about the latest message (what it did and what it could not do), how the draft checked
+ * out, Adjust (questions, and changes that build on the draft) and, folded away, how it was built.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft: ProjectBundle, phase: Int?, canBuild: Boolean, preparing: Boolean,
                                    changeBox: BringIntoViewRequester, onHistory: () -> Unit, onSettings: () -> Unit,
-                                   onApply: () -> Unit, onRetryReview: () -> Unit, onReport: (ReportTarget) -> Unit) {
+                                   onApply: () -> Unit, onBuildAnyway: (() -> Unit)?, onRetryReview: () -> Unit, onReport: (ReportTarget) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val editing = builder.editingProject
+    val talk = builder.conversation
+    val exchange = latestExchange(talk)
     // The draft.
     Column(Modifier.fillMaxWidth().testTag("draft-card"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Eyebrow(if (phase != null) "Updating the draft" else if (editing != null) "Changes ready" else "Draft ready")
+        Eyebrow(when { phase == PHASE_READING -> "Reading your message"; phase != null -> "Updating the draft"; editing != null -> "Changes ready"; else -> "Draft ready" })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             AppIconTile(draft.name, draft.icon?.let { draft.assets[it]?.asJsonObject }, size = 60.dp)
             Text(draft.name, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f).semantics { heading() })
         }
         Text(draft.description, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+        // What PUB did with the latest message: the answer to "did it do what I asked?".
+        if (phase == null) exchange?.let { ReplyBlock(it, onBuildAnyway) }
         DraftFacts(builder, draft)
-        builder.message?.takeIf { phase == null && !it.startsWith("Visual check passed") }?.let { Notice(it) }
+        builder.message?.takeIf { phase == null && !it.startsWith("Screen check passed") }?.let { Notice(it) }
         builder.checksError?.let { Notice(it) }
         builder.visualReviewError?.let { error ->
             Notice(error)
-            if (phase == null) PubTextButton(onClick = onRetryReview, enabled = builder.busy == null && !preparing) { Text("Retry visual review") }
+            if (phase == null) PubTextButton(onClick = onRetryReview, enabled = builder.busy == null && !preparing) { Text("Retry screen check") }
         }
     }
-    // Adjust: a change by prompt or voice builds a new version of this draft.
+    // Adjust: a question is answered; a change by prompt or voice builds a new version of this draft.
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(changeBox).testTag("change-box"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionHead("Adjust", "Request changes")
+        SectionHead("Adjust", "Ask or request changes")
         if (phase == null) BusyLine(builder)
         if (phase != null) {
-            BuildProgress(builder, phase)
-            Notice(builder.prompt.takeIf { it.isNotBlank() }?.let { "“${it.trim()}”" }, quiet = true)
+            if (phase == PHASE_READING) ReadingLine() else BuildProgress(builder, phase)
+            Notice(sentMessage(builder)?.let { "“$it”" }, quiet = true)
         } else {
-            PromptBox(builder, host, label = "What should change?", placeholder = "Make the total bigger and add a reset button",
-                voiceLabel = "Speak a change", minLines = 3, addedMessage = "Voice text added. Review it, then tap Apply changes.")
+            PromptBox(builder, host, label = if (exchange?.reply?.kind == Conversation.ASK) "Your answer" else "What should change?",
+                placeholder = "Make the total bigger and add a reset button",
+                voiceLabel = "Speak a change", minLines = 3, addedMessage = "Voice text added. Review it, then tap Send.")
             QuickFixes(builder.checksReport, builder.visualReview, builder.prompt) { builder.prompt = clipPrompt(joinPrompt(builder.prompt, it)) }
             PubButton(onClick = onApply, enabled = canBuild, modifier = Modifier.fillMaxWidth().testTag("apply-changes"),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer)) {
-                Icon(PubIcons.Spark, null, Modifier.size(16.dp)); Spacer(Modifier.width(10.dp)); Text("Apply changes")
+                Icon(PubIcons.Spark, null, Modifier.size(16.dp)); Spacer(Modifier.width(10.dp)); Text("Send")
             }
-            Text("Builds a new version from this draft. If the build fails or you cancel it, this draft is kept.",
+            Text("A change builds a new version from this draft; a question is only answered. If a build fails or you cancel it, this draft is kept.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        RequestTrail(builder.draftRequests, startsWithIdea = editing == null)
+        ConversationThread(talk, shownAbove = if (phase == null) exchange?.turns ?: 0 else 0)
     }
     // How it was built, folded away.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -491,7 +580,9 @@ private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft
             }
         }
         builder.visualReview?.let { review ->
-            Fold("Visual review", if (review.lineSequence().firstOrNull()?.contains(VisualReview.FIXES_NEEDED) == true) "Fixes suggested" else "No fixes needed", "fold-visual") {
+            Fold("Screen check", when (screenCheck(review)) { ScreenCheck.FIXES -> "Fixes suggested"; ScreenCheck.UNSURE -> "Could not be checked"; ScreenCheck.OK -> "First screen looks right" }, "fold-visual") {
+                Text("Looks only at how the first screen is drawn. Whether PUB did what you asked is in its reply at the top.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Text(review, style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -509,7 +600,19 @@ private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft
 internal fun accessLabels(capabilities: Collection<String>): List<String> =
     capabilities.filterNot { it.startsWith("storage.") }.map { HardwareInventory.labels[it] ?: it }
 
-/** Checks, visual check and requested access side by side, separated by hairlines. */
+private enum class ScreenCheck { OK, FIXES, UNSURE }
+
+/** What the screen check of the draft's first screen concluded, from the first line of its stored text. */
+private fun screenCheck(review: String): ScreenCheck {
+    val head = review.lineSequence().firstOrNull().orEmpty()
+    return when {
+        VisualReview.FIXES_NEEDED in head -> ScreenCheck.FIXES
+        VisualReview.UNVERIFIED in head -> ScreenCheck.UNSURE
+        else -> ScreenCheck.OK
+    }
+}
+
+/** Behavior checks, the screen check and requested access side by side, separated by hairlines. */
 @Composable
 private fun DraftFacts(builder: BuilderModel, draft: ProjectBundle) {
     val colors = MaterialTheme.colorScheme
@@ -517,11 +620,10 @@ private fun DraftFacts(builder: BuilderModel, draft: ProjectBundle) {
     val review = builder.visualReview
     val facts = listOf(
         "Checks" to (checks?.let { "${it.passed}/${it.total}" } ?: if (builder.draftTests?.isEmpty == true) "None" else "–"),
-        "Visual" to when {
+        "Screen" to when {
             builder.visualReviewError != null -> "Not run"
             review == null -> "–"
-            review.lineSequence().firstOrNull()?.contains(VisualReview.FIXES_NEEDED) == true -> "Fixes"
-            else -> "Passed"
+            else -> when (screenCheck(review)) { ScreenCheck.FIXES -> "Fixes"; ScreenCheck.UNSURE -> "Unsure"; ScreenCheck.OK -> "OK" }
         },
         "Access" to (accessLabels(draft.capabilities).size.takeIf { it > 0 }?.let { "$it" } ?: "None"))
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(MaterialTheme.shapes.medium).background(colors.surfaceContainerLow).padding(vertical = 12.dp)) {
@@ -598,8 +700,8 @@ private fun ColumnScope.PublishStep(builder: BuilderModel, host: HostModel, draf
 
 /**
  * One-tap starting points for the next change when the draft's own checks found something: the behavior checks that
- * still fail, or the issues the latest visual review still sees. Each adds editable text to the change box; nothing
- * is sent until Apply changes.
+ * still fail, or the issues the latest screen check still sees. Each adds editable text to the change box; nothing
+ * is sent until Send.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -611,7 +713,7 @@ private fun QuickFixes(report: ChecksReport?, review: String?, prompt: String, o
         Eyebrow("Quick fixes")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             checks?.let { SuggestionChip(onClick = { onAdd(it) }, label = { Text("Fix failing checks") }, enabled = it !in prompt, modifier = Modifier.testTag("fix-checks")) }
-            screen?.let { SuggestionChip(onClick = { onAdd(it) }, label = { Text("Fix visual issues") }, enabled = it !in prompt, modifier = Modifier.testTag("fix-visual")) }
+            screen?.let { SuggestionChip(onClick = { onAdd(it) }, label = { Text("Fix screen issues") }, enabled = it !in prompt, modifier = Modifier.testTag("fix-visual")) }
         }
     }
 }
@@ -625,35 +727,38 @@ private const val QUICK_FIX_CHARS = 2000
 internal fun failingChecksRequest(failures: List<ChecksReport.Entry>): String =
     ChecksReport.clip("Fix the app so these behavior checks pass. Keep the checks themselves unchanged:\n" + failures.joinToString("\n") { "- ${it.name}: ${it.detail}" }, QUICK_FIX_CHARS)
 
-/** A change request with the latest visual review's findings; null unless that review asked for fixes. */
+/** A change request with the latest screen check's findings; null unless that check asked for fixes. */
 internal fun visualIssuesRequest(review: String): String? {
     if (review.lineSequence().firstOrNull()?.contains(VisualReview.FIXES_NEEDED) != true) return null
     val findings = review.substringAfter("\n\n").substringBefore("\n\n" + VisualReview.SCOPE_NOTE).trim()
-    return if (findings.isEmpty()) null else ChecksReport.clip("Fix these issues from the visual review:\n$findings", QUICK_FIX_CHARS)
+    return if (findings.isEmpty()) null else ChecksReport.clip("Fix these issues from the screen check:\n$findings", QUICK_FIX_CHARS)
 }
 
 private const val TRAIL_PREVIEW = 4
 private const val TRAIL_LINES = 3
 
-/** What the user asked for to get the current draft, so the cleared change box never hides it. */
+/**
+ * The conversation with PUB about this app, oldest first: what the user said and what PUB replied, so the cleared box
+ * never hides it. The newest [shownAbove] turns are left out because the reply block above already shows them.
+ */
 @Composable
-private fun RequestTrail(requests: List<String>, startsWithIdea: Boolean) {
-    if (requests.isEmpty()) return
-    var expanded by rememberSaveable(requests.first()) { mutableStateOf(false) }
-    val hidden = if (expanded) 0 else (requests.size - TRAIL_PREVIEW).coerceAtLeast(0)
+private fun ConversationThread(talk: Conversation, shownAbove: Int) {
+    val turns = talk.turns.dropLast(shownAbove)
+    if (turns.isEmpty()) return
+    var expanded by rememberSaveable(turns.first().text) { mutableStateOf(false) }
+    val hidden = if (expanded) 0 else (turns.size - TRAIL_PREVIEW).coerceAtLeast(0)
     val labelStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
-    Column(Modifier.fillMaxWidth().testTag("request-trail"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Eyebrow("What you asked for")
-        if (hidden > 0) Text("$hidden earlier ${if (hidden == 1) "change" else "changes"}", style = MaterialTheme.typography.bodySmall)
-        requests.drop(hidden).forEachIndexed { offset, request ->
-            val index = hidden + offset
-            val label = if (startsWithIdea && index == 0) "Idea" else "Change ${if (startsWithIdea) index else index + 1}"
-            Text(buildAnnotatedString { withStyle(labelStyle) { append(label) }; append("  ·  "); append(request) },
-                style = MaterialTheme.typography.bodyMedium,
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().testTag("conversation"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Eyebrow(if (shownAbove > 0) "Earlier in this conversation" else "Conversation")
+        if (hidden > 0) Text("$hidden earlier ${if (hidden == 1) "message" else "messages"}", style = MaterialTheme.typography.bodySmall)
+        turns.drop(hidden).forEach { turn ->
+            Text(buildAnnotatedString { withStyle(labelStyle) { append(if (turn.fromUser()) "You" else "PUB") }; append("  ·  "); append(turn.text) },
+                style = MaterialTheme.typography.bodyMedium, color = if (turn.fromUser()) colors.onSurface else colors.onSurfaceVariant,
                 maxLines = if (expanded) Int.MAX_VALUE else TRAIL_LINES, overflow = TextOverflow.Ellipsis)
         }
-        val long = requests.any { it.length > 160 || it.count { c -> c == '\n' } >= TRAIL_LINES }
-        if (requests.size > TRAIL_PREVIEW || long) PubTextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Show all") }
+        val long = turns.any { it.text.length > 160 || it.text.count { c -> c == '\n' } >= TRAIL_LINES }
+        if (turns.size > TRAIL_PREVIEW || long) PubTextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("conversation-toggle")) { Text(if (expanded) "Show less" else "Show all") }
     }
 }
 

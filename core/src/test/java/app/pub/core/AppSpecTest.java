@@ -40,7 +40,7 @@ public class AppSpecTest {
         AppSpec spec = sample();
         String json = spec.toJson();
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        assertEquals(Set.of("version", "request", "brief", "tests", "uiPlan", "updatedAtMillis"), root.keySet());
+        assertEquals(Set.of("version", "request", "brief", "tests", "uiPlan", "conversation", "updatedAtMillis"), root.keySet());
         assertEquals(AppSpec.VERSION, root.get("version").getAsInt());
         AppSpec parsed = AppSpec.parse(json);
         assertEquals(json, parsed.toJson());
@@ -146,19 +146,46 @@ public class AppSpecTest {
         JsonObject legacy = JsonParser.parseString(sample().toJson()).getAsJsonObject();
         legacy.addProperty("version", 1);
         legacy.remove("uiPlan");
+        legacy.remove("conversation");
         AppSpec old = AppSpec.parse(legacy.toString());
         assertNull(old.uiPlan);
         assertEquals(REQUEST, old.request);
         assertEquals(2, old.testCount());
     }
 
+    @Test public void storesTheConversationAndStillReadsVersionTwoSpecs() {
+        Conversation talk = Conversation.EMPTY.plusUser("A bird call journal").plusPub(Conversation.BUILT, "Built it.\n\nCouldn't do:\n• Identify species from sound: PUB apps get no raw audio")
+                .plusUser("Can it record the call?").plusPub(Conversation.ANSWER, "No. PUB apps cannot record audio.");
+        AppSpec spec = AppSpec.of(REQUEST, brief(), tests(), plan(), talk, 1_731_600_000_000L);
+        AppSpec parsed = AppSpec.parse(spec.toJson());
+        assertEquals(talk.toJson(), parsed.conversation.toJson());
+        assertEquals(spec.toJson(), parsed.toJson());
+        // A later saved build replaces the conversation when it brings one, and keeps it otherwise.
+        Conversation longer = talk.plusUser("Add a notes field").plusPub(Conversation.BUILT, "Added a notes field.");
+        assertEquals(6, spec.withBuild(brief(), tests(), plan(), longer, 2).conversation.size());
+        assertEquals(4, spec.withBuild(brief(), tests(), plan(), 2).conversation.size());
+        assertEquals(4, spec.withBuild(brief(), tests(), 2).conversation.size());
+        assertTrue(sample().conversation.isEmpty());
+        // A spec written before conversations were kept: version 2 without the field.
+        JsonObject legacy = JsonParser.parseString(spec.toJson()).getAsJsonObject();
+        legacy.addProperty("version", 2);
+        legacy.remove("conversation");
+        AppSpec old = AppSpec.parse(legacy.toString());
+        assertTrue(old.conversation.isEmpty());
+        assertEquals(plan().toJson(), old.uiPlan.toJson());
+        // Version 2 never has the field, and a stored conversation is revalidated by its own parser.
+        rejected(o -> o.addProperty("version", 2));
+        rejected(o -> o.addProperty("conversation", "[]"));
+        rejected(o -> o.add("conversation", JsonParser.parseString("[{\"role\":\"system\",\"kind\":\"message\",\"text\":\"x\"}]")));
+    }
+
     @Test public void unknownMissingAndDuplicateFieldsAreRejected() {
         rejected(o -> o.addProperty("photos", "x"));
         rejected(o -> o.addProperty("data", "{}"));
-        for (String field : new String[]{"version", "request", "brief", "tests", "uiPlan", "updatedAtMillis"}) rejected(o -> o.remove(field));
+        for (String field : new String[]{"version", "request", "brief", "tests", "uiPlan", "conversation", "updatedAtMillis"}) rejected(o -> o.remove(field));
         String json = sample().toJson();
-        assertTrue(json.startsWith("{\"version\":2,"));
-        assertThrows(IllegalArgumentException.class, () -> AppSpec.parse(json.replaceFirst("\\{\"version\":2,", "{\"version\":2,\"version\":2,")));
+        assertTrue(json.startsWith("{\"version\":3,"));
+        assertThrows(IllegalArgumentException.class, () -> AppSpec.parse(json.replaceFirst("\\{\"version\":3,", "{\"version\":3,\"version\":3,")));
         // A duplicate inside the nested brief or suite cannot overwrite the first value either.
         String briefStart = "\"brief\":{\"summary\":";
         assertTrue(json.contains(briefStart));
@@ -169,7 +196,7 @@ public class AppSpecTest {
     }
 
     @Test public void wrongVersionsTypesAndNestedDataAreRejected() {
-        rejected(o -> o.addProperty("version", 3));
+        rejected(o -> o.addProperty("version", 4));
         // Version 1 specs predate UI plans: they never have the field.
         rejected(o -> o.addProperty("version", 1));
         rejected(o -> o.addProperty("uiPlan", "{}"));
@@ -198,7 +225,7 @@ public class AppSpecTest {
     @Test public void malformedOversizeAndTrailingContentAreRejectedWithoutEchoingIt() {
         String json = sample().toJson();
         List<String> invalid = List.of("", "null", "[]", "{", json + " {}", json + "x", "{\"version\":1}",
-                json.replaceFirst("\"version\":2", "version:2"), "{".repeat(30) + "}".repeat(30),
+                json.replaceFirst("\"version\":3", "version:3"), "{".repeat(30) + "}".repeat(30),
                 " ".repeat(AppSpec.MAX_JSON_CHARS + 1));
         for (String text : invalid) assertThrows(IllegalArgumentException.class, () -> AppSpec.parse(text));
         assertThrows(IllegalArgumentException.class, () -> AppSpec.parse(null));

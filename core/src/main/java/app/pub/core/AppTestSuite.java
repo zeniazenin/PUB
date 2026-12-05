@@ -310,7 +310,7 @@ public final class AppTestSuite {
      * Visible text of a validated UI tree, one line per element in reading order: text node text, button
      * labels, choices option labels (selected ones prefixed "[selected] "), list items as "title · supporting ·
      * trailing" (prefixed "[checked] " or "[unchecked] " when checkable, "[selected] " when selected), inputs as
-     * "label: value", image and graphic descriptions, and meters as "meter -12.0". Cards and rows read as their
+     * "label: value", image, graphic and bars descriptions, and meters as "meter -12.0". Cards and rows read as their
      * contents. Blank lines are omitted.
      */
     public static List<String> visibleLines(JsonObject ui) {
@@ -390,7 +390,8 @@ public final class AppTestSuite {
                 break;
             }
             case "image":
-            case "graphic": add(lines, text(node, "description")); break;
+            case "graphic":
+            case "bars": add(lines, text(node, "description")); break;
             default: break;
         }
     }

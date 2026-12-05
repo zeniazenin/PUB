@@ -14,7 +14,9 @@ import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -160,6 +162,40 @@ private fun RenderNode(wrapped: UiNode, onAction: (String) -> Unit, onInput: (St
                     Text("FLAT", style = MaterialTheme.typography.labelSmall)
                     Text("IN TUNE", color = accent, style = MaterialTheme.typography.labelSmall)
                     Text("SHARP", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        "bars" -> {
+            // A live bar chart: one bar per value (0..1), drawn on a quiet track so the chart has a shape before any
+            // reading arrives. The marked bar (the strongest band, the newest reading) takes the third colour.
+            val values = node["values"].asJsonArray.map { it.asFloat.coerceIn(0f, 1f) }
+            val mark = node["mark"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble?.toInt() ?: -1
+            val accent = MaterialTheme.colorScheme.primary
+            val marked = MaterialTheme.colorScheme.tertiary
+            val track = MaterialTheme.colorScheme.surfaceContainerHighest
+            val start = node["startLabel"]?.asString.orEmpty()
+            val end = node["endLabel"]?.asString.orEmpty()
+            val description = node["description"].asString
+            Column(Modifier.fillMaxWidth()) {
+                Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = description }) {
+                    val slots = maxOf(values.size, 1)
+                    val gap = if (slots > 16) 2.dp.toPx() else 4.dp.toPx()
+                    val width = ((size.width - gap * (slots - 1)) / slots).coerceAtLeast(1f)
+                    val radius = CornerRadius(minOf(width / 2, 3.dp.toPx()))
+                    for (i in 0 until slots) {
+                        val x = i * (width + gap)
+                        drawRoundRect(track, Offset(x, 0f), Size(width, size.height), radius)
+                        val value = values.getOrNull(i) ?: 0f
+                        if (value > 0f) {
+                            // The smallest level still shows as a sliver, so "quiet" and "nothing" look different.
+                            val height = maxOf(size.height * value, 3.dp.toPx())
+                            drawRoundRect(if (i == mark) marked else accent, Offset(x, size.height - height), Size(width, height), radius)
+                        }
+                    }
+                }
+                if (start.isNotEmpty() || end.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(start, style = MaterialTheme.typography.labelSmall)
+                    Text(end, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

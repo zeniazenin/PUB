@@ -8,23 +8,24 @@ PUB (Personal Utility Builder) is an Android app published by LTTL LLC ("we", "u
 
 - PUB has no servers, no PUB accounts, no ads, no analytics and no tracking. We don't sell or rent any information.
 - The apps you build stay on your phone, along with their data, files and photos.
-- When you build or edit an app, PUB sends your request and some details about your phone to OpenAI, through your own ChatGPT account.
+- When you send a message in the builder (a question, or a request to build or change an app), PUB sends it and some details about your phone to OpenAI, through your own ChatGPT account.
 - If you report content, the report is sent to us.
 
 ## Information sent to OpenAI
 
 PUB builds apps with your ChatGPT account. You sign in on OpenAI's own page in your browser, and PUB never sees your ChatGPT password. Signing in, refreshing the session, loading the list of models and disconnecting exchange account tokens with OpenAI.
 
-When you tap **Build app**, **Build changes** or **Apply changes**, PUB sends OpenAI a series of requests:
+When you tap **Send** or **Build it anyway** in the builder, PUB sends OpenAI one or more requests:
 
-- **Research:** your description of the app. For an edit, it also includes the app's name, description and saved research. OpenAI may run web searches for this request.
+- **Reading your message:** your message, the conversation you have had with PUB about this app (your earlier messages and PUB's replies), the details about your phone listed below, and for an existing app its name, description and current code. PUB uses the answer to decide whether to reply to a question, ask you something or build. A question is answered from this one request.
+- **Research:** your message, the conversation so far and PUB's plan for the build. For an edit, it also includes the app's name, description and saved research. OpenAI may run web searches for this request.
 - **Screen planning, building and icon design:**
-  - your description and PUB's building instructions
+  - your message, the conversation so far, PUB's plan for the build and PUB's building instructions
   - the research findings
   - details about your phone: manufacturer and model, Android version and API level, screen size, text size, language, light or dark theme, the app's style (your style guide's colours, corner shape and font, or PUB's default style), which hardware features are available, the capabilities you blocked for all apps, and the features PUB supports
   - for an edit: the app's current code and graphics definitions (not photo pixels), and its saved original request, research and behavior checks
 - **Redesign icon:** when you choose **Redesign icon** for a saved app and tap **Design icon**, PUB sends the app's name and description, the category and summary of its saved research if it has some, and PUB's icon instructions. Nothing else about the app or your phone is sent.
-- **Checks and repairs:** a screenshot of the new app's first screen, rendered privately with empty storage and no hardware access. It's sent with your request, the research and the app's code so the model can check and fix the result. When a check fails, the failing checks are sent with the repair request.
+- **Checks and repairs:** a screenshot of the new app's first screen, rendered privately with empty storage and no hardware access. It's sent with what you asked for in this conversation, the research and the app's code so the model can check and fix the result. When a check fails, the failing checks are sent with the repair request.
 
 PUB never sends OpenAI:
 
@@ -44,7 +45,7 @@ OpenAI handles these requests as part of your ChatGPT account, under OpenAI's ow
 PUB stores the following privately on your phone:
 
 - your saved apps, with their saved data, private files and photos
-- each app's saved research and behavior checks
+- each app's saved research, behavior checks and builder conversation (your messages and PUB's replies)
 - prompt history and build drafts
 - your settings and permission rules
 - your ChatGPT sign-in tokens, encrypted with a key held in Android Keystore, and the account email shown in Settings
@@ -52,7 +53,7 @@ PUB stores the following privately on your phone:
 PUB turns off Android cloud backup and device-to-device transfer for its data.
 
 - **Hardware.** Apps you build can use the camera, location, sensors, Bluetooth, NFC, USB, infrared, the flashlight and vibration only when you allow them. Readings go only to that app on your phone.
-- **Microphone.** Microphone apps measure pitch on the phone, and nothing is recorded.
+- **Microphone.** When you let an app listen, PUB analyses the sound on the phone and gives that app live measurements: pitch, loudness, the strongest frequency and the levels of 22 frequency bands, about 20 times a second. The app never receives the sound itself, nothing is recorded, and the measurements stay on your phone unless the app saves them to a file you choose.
 - **Dictation.** Speak your idea, and dictation inside apps, use your phone's speech service, which may process audio online under its own provider's policy. PUB receives only the recognised text.
 - **Files.** Apps can use files elsewhere on your phone only after you pick them in Android's file picker. PUB has no permission to browse your storage.
 
@@ -77,7 +78,7 @@ We use reports to review content PUB produced and to improve its safeguards. Rep
 |---|---|
 | Internet | Signing in to ChatGPT, building apps and sending reports. Generated apps can't use the internet. |
 | Notifications, foreground service (data sync), wake lock | Keeping a build running while you use other apps, and telling you when it's done |
-| Microphone | Live pitch for apps you allow |
+| Microphone | Live sound measurements (pitch, loudness, frequencies) for apps you allow; no recording |
 | Camera | Still photos for apps you allow |
 | Approximate and precise location | Current position for apps you allow, only while PUB is open |
 | Physical activity | Step sensors for apps you allow |

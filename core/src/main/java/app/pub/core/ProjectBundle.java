@@ -59,6 +59,19 @@ public final class ProjectBundle {
         }
     }
     public String toJson() { return toJsonObject().toString(); }
+    /**
+     * Whether this package runs the same app as {@code other}: the same source, capabilities and graphics. The name,
+     * the description and a launcher icon the app itself never shows are not behaviour, so a "change" that only
+     * rewrites those has changed nothing for the user.
+     */
+    public boolean sameAppAs(ProjectBundle other) {
+        return source.equals(other.source) && capabilities.equals(other.capabilities) && shownAssets().equals(other.shownAssets());
+    }
+    private JsonObject shownAssets() {
+        JsonObject shown=assets.deepCopy();
+        if(icon!=null && !source.contains(icon)) shown.remove(icon);
+        return shown;
+    }
     private JsonObject toJsonObject() {
         JsonObject o=new JsonObject(); o.addProperty("name",name);o.addProperty("description",description);o.addProperty("source",source);
         JsonArray a=new JsonArray(); capabilities.stream().sorted().forEach(a::add);o.add("capabilities",a); if(!assets.isEmpty())o.add("assets",assets.deepCopy()); if(icon!=null)o.addProperty("icon",icon);return o;

@@ -9,7 +9,7 @@ import app.pub.audio.MicrophoneCapture
 import app.pub.core.PermissionPolicy
 import app.pub.core.PermissionPolicy.Decision
 import app.pub.core.PermissionPolicy.Rule
-import app.pub.core.PitchDetector
+import app.pub.core.SoundReading
 
 /** The host owns identity and grants. The script can request, never authorize, capture. */
 class PermissionBroker(
@@ -20,7 +20,7 @@ class PermissionBroker(
     private val requestUser: () -> Unit,
     private val requestAndroid: () -> Unit,
     private val status: (Boolean, String) -> Unit,
-    private val pitch: (PitchDetector.Result, Int) -> Unit
+    private val pitch: (SoundReading, Int) -> Unit
 ) {
     private val prefs = context.getSharedPreferences("permissions", Context.MODE_PRIVATE)
     private val capture = MicrophoneCapture(context)
@@ -32,6 +32,8 @@ class PermissionBroker(
     private var sessionGrant = false
     private var preparing = false
     private var captureEpoch = 0L
+    /** Where the app asked the strongest frequency to be searched (null: everywhere); kept while the user is asked. */
+    private var peakRange: DoubleArray? = null
     var globalBlocked: Boolean
         get() = prefs.getBoolean("microphone.blocked", false)
         set(value) { prefs.edit().putBoolean("microphone.blocked", value).apply(); policyChanged() }
@@ -41,7 +43,7 @@ class PermissionBroker(
     var appRule: Rule
         get() = readRule("${projectId()}.microphone", Rule.INHERIT)
         set(value) { prefs.edit().putString("${projectId()}.microphone", value.name).apply(); sessionGrant = false; policyChanged() }
-    fun projectChanged() { sessionGrant = false; stop("Project changed · microphone off") }
+    fun projectChanged() { sessionGrant = false; peakRange = null; stop("Project changed · microphone off") }
     private fun readRule(key: String, fallback: Rule) = runCatching { Rule.valueOf(prefs.getString(key, fallback.name)!!) }.getOrDefault(fallback)
     fun decision(): Decision = PermissionPolicy.evaluate(declared(), globalBlocked, globalDefault, appRule, sessionGrant,
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED, foreground)
@@ -55,6 +57,12 @@ class PermissionBroker(
     fun setForeground(value: Boolean) {
         foreground = value
         if (!value) { sessionGrant = false; stop("Paused · reopen and start listening") }
+    }
+    /** The app's own request to listen, with the range from its start effect (SoundReading.peakRange). */
+    fun start(range: DoubleArray?) {
+        if (active || preparing) return
+        peakRange = range
+        start()
     }
     fun start() {
         if (active || preparing) return
@@ -81,7 +89,7 @@ class PermissionBroker(
                         capture.start({ result, sampleRate ->
                             if (active && epoch == captureEpoch && decision() == Decision.ALLOW) pitch(result, sampleRate)
                             else stop("Microphone access ended")
-                        }, { message -> if(epoch == captureEpoch) stop(message) }, input)
+                        }, { message -> if(epoch == captureEpoch) stop(message) }, input, peakRange)
                         handler.postDelayed(recheck, 250)
                     } else if(epoch == captureEpoch) stop("Microphone access ended")
                 }, { message -> if(epoch == captureEpoch) stop(message) })

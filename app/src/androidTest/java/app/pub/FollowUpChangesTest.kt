@@ -30,7 +30,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Follow-up changes to a draft with offline fixtures: each change builds on the current draft, the change box is cleared
- * for the next one while the draft lists what was asked for, and previews and saved apps lead back to the change box.
+ * for the next one while the conversation shows what was asked for and what PUB replied, and previews and saved apps lead
+ * back to the change box.
  */
 @RunWith(AndroidJUnit4::class)
 class FollowUpChangesTest {
@@ -94,6 +95,8 @@ class FollowUpChangesTest {
             assertEquals("Follow-up counter 2", controller.draft!!.name)
             assertEquals(listOf("A counter", "Make the count bigger"), controller.draftRequests)
             assertEquals("", controller.prompt)
+            // The conversation remembers both requests and what PUB replied to each.
+            assertEquals(listOf("A counter", "Built Follow-up counter 1.", "Make the count bigger", "Updated Follow-up counter 2."), controller.conversation.turns.map { it.text })
         }
         // A failed change keeps its text for a retry, and the draft and its requests as they were.
         backend.failNext = true
@@ -103,8 +106,9 @@ class FollowUpChangesTest {
             assertEquals("Add a reset button", controller.prompt)
             assertEquals("Follow-up counter 2", controller.draft!!.name)
             assertEquals(listOf("A counter", "Make the count bigger"), controller.draftRequests)
+            assertEquals("A failed turn adds nothing to the conversation", 4, controller.conversation.size())
             controller.clearDraft()
-            assertTrue(controller.draftRequests.isEmpty())
+            assertTrue(controller.draftRequests.isEmpty()); assertTrue(controller.conversation.isEmpty)
         }
         // Without a draft the next build is a new app again, with its own requests.
         build(controller, "A timer")
@@ -127,6 +131,8 @@ class FollowUpChangesTest {
                 assertEquals("Follow-up counter 2", restored.draft!!.name)
                 assertEquals("The request that built the draft is not a pending change", "", restored.prompt)
                 assertEquals(listOf("A counter"), restored.draftRequests)
+                // The conversation starts with the request that is known.
+                assertEquals(listOf("A counter"), restored.conversation.userMessages())
             }
         } finally { main { restored.close() }; directory.deleteRecursively() }
     }
@@ -140,15 +146,18 @@ class FollowUpChangesTest {
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             scenario.onActivity { host = ViewModelProvider(it)[HostModel::class.java] }
             try {
-                // Review: the draft first, then Adjust with what was asked for; the rail says which step this is.
+                // Review: the draft with PUB's reply to the latest request, then Adjust and the earlier conversation.
                 compose.onNodeWithTag("step-rail").assertIsDisplayed()
                 compose.onNodeWithTag("draft-card").assertIsDisplayed()
                 compose.onNodeWithText("What should change?").assertExists()
                 compose.onNodeWithText("Speak a change").performScrollTo().assertIsDisplayed()
                 compose.onNodeWithTag("apply-changes").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithTag("request-trail").performScrollTo().assertIsDisplayed()
-                compose.onNodeWithText("A counter", substring = true).assertExists()
-                compose.onNodeWithText("Make the count bigger", substring = true).assertExists()
+                compose.onNodeWithTag("pub-reply").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("pub-reply-text").assertTextEquals("Updated Follow-up counter 2.")
+                compose.onNodeWithText("Make the count bigger").assertExists()
+                compose.onNodeWithTag("conversation").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("You  ·  A counter").assertExists()
+                compose.onNodeWithText("PUB  ·  Built Follow-up counter 1.").assertExists()
                 compose.onNodeWithTag("app-instructions").performTextInput("Add a reset button")
                 compose.runOnIdle { assertEquals("Add a reset button", controller.prompt) }
 

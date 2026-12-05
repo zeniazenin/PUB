@@ -53,7 +53,7 @@ object HardwareDemo {
             if(e.event==='photo'){photo=e.data.asset;effects.push({type:'storage.save',data:{photo:photo}})}
           }
           if(e.type==='status')message=e.message;
-          if(e.type==='pitch')message='Microphone active. Pitch: '+e.hz.toFixed(1)+' Hz';
+          if(e.type==='pitch')message='Microphone active. Pitch: '+e.hz.toFixed(1)+' Hz. Strongest frequency: '+(e.peakHz||0).toFixed(0)+' Hz';
           if(e.type==='hardwareStopped')message='Hardware stopped. Use a test button to start again.';
           var ui=[{type:'text',text:'Hardware check',style:'subtitle'}];
           if(page==='menu'){

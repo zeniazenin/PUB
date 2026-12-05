@@ -102,11 +102,11 @@ Building a new app ends with the icon step (`IconDesigner`). Edits and repairs k
 
 The step follows the builder's state, so a notification lands on the right one. Only going on from Review to Publish is the user's choice, and it resets when the draft changes.
 
-1. **Describe:** a headline question, one sentence on what PUB does, the description box with **Speak your idea** and a character count, then the model and Prompt history as rows. **Build app** is pinned below.
-   - **While building:** the box is replaced by the five phases (Research, Plan screens, Build, Test behavior, Check the screen). Done phases are ticked, with what research and planning found, and **Cancel build** is pinned below.
+1. **Describe:** a headline question, one sentence on what PUB does, the description box with **Speak your idea** and a character count, then the model and Prompt history as rows. **Send** is pinned below. The box takes questions as well as instructions; a reply that built nothing (an answer, a question from PUB, an unchanged app) appears above it as a card with the message it answers, and earlier turns are listed under **Conversation** (`docs/build-agent.md`).
+   - **While building:** while PUB reads the message the box is replaced by one quiet line ("Reading your message…"), and once it builds, by the six phases (Understand, Research, Plan screens, Build, Test behavior, Check the screen). Done phases are ticked, with what research and planning found, and **Cancel build** is pinned below.
 2. **Review:** the draft, then **Adjust**, then **How it was built**. **Try it** and **Continue** are pinned below.
    - **The draft:** its icon, name and description, with three facts side by side: checks, visual check and access.
-   - **Adjust:** the change box, **Speak a change**, Quick fixes, **Apply changes** and What you asked for. A change in progress shows the phases here instead.
+   - **Adjust:** the change box, **Speak a change**, Quick fixes, **Send** and the earlier Conversation. PUB's reply to the latest message (what it built and what it could not do) is a card directly under the draft's name. A change in progress shows the phases here instead.
    - **How it was built:** folded rows for research (with sources and Report research), the screen plan, the behavior checks and the visual review.
    - **Footer:** Prompt history, Discard draft and Report content.
 3. **Publish:** the app's icon and name, then a short table of what saving does:

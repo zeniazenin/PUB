@@ -13,7 +13,7 @@ After building, PUB runs the behavior checks and the visual review, with repairs
 
 The planner receives:
 
-- the user's request and the research brief (data);
+- the user's request, which the plan must serve (the user's interface instructions are requirements, see `docs/build-agent.md` → **Order of authority**), the builder conversation so far and the lead agent's brief, and the research brief (data);
 - PUB's component catalog and limits (`UiGuide.COMPONENTS`, shared with the builder, so the plan uses only what can be built);
 - approximate rendered sizes of each component (`UiGuide.LAYOUT`);
 - the phone's **screen budget** (`UiGuide.screenBudget`), computed from the generation context:
@@ -72,6 +72,7 @@ The plan is kept the same way as the behavior checks:
 | `input` | `multiline:true` | 5 visible lines, growing to 14; Enter adds a new line; value up to 8,000 characters (single-line: 2,000) |
 | `input` | `keyboard` | `text`, `number`, `decimal`, `phone` or `email` keyboard |
 | `input` | `voice:true` | A microphone in the field that dictates text into it |
+| `bars` | `values` (0-32 numbers, 0..1), `description`, `mark?`, `startLabel?`, `endLabel?` | A live bar chart about 100 dp tall, redrawn with every UI packet: a sound spectrum, a short history of readings. `mark` accents one bar; the two labels sit under the first and the last bar. Added December 5, 2026 with the microphone spectrum (`docs/microphone-spectrum.md`) |
 
 Unknown text and button style values still render as the default, so apps saved before these options keep working.
 

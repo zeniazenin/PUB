@@ -49,6 +49,13 @@ class BuildServiceNotificationTest {
         assertEquals("Checking the app preview…", BuildNotifications.phase("Reviewing initial screenshot", false))
     }
 
+    @Test fun readingAMessageIsNotShownAsBuildingAndAReplyIsNotABuildResult() {
+        assertEquals("Reading your message…", BuildNotifications.phase(app.pub.builder.BuilderController.THINKING, false))
+        val reply = BuildNotifications.completion(context, BuildNotifications.Outcome.REPLIED)
+        assertEquals("PUB replied", reply.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertFalse(reply.extras.getCharSequence(Notification.EXTRA_TEXT)!!.contains("build", ignoreCase = true))
+    }
+
     @Test fun researchAndBuildPhasesUseTheControllerLabels() {
         assertEquals("Researching similar apps…", BuildNotifications.phase(app.pub.builder.BuilderController.RESEARCHING, false))
         assertEquals("Building your app…", BuildNotifications.phase(app.pub.builder.BuilderController.BUILDING, false))

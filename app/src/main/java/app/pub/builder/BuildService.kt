@@ -127,6 +127,9 @@ class BuildService : Service() {
         running = controller.buildInProgress,
         phase = BuildNotifications.phase(controller.busy, controller.capturePending != null),
         hasDraft = controller.draft != null,
+        // A turn that failed or was cancelled sets a message; an earlier reply still on screen is not this run's outcome.
+        replied = controller.lastTurnReplied && controller.message == null,
+        seen = controller.visible,
         needsReview = controller.visualReviewError != null || controller.checksError != null,
         storageError = controller.message == "Build storage error",
         cancelled = controller.message == "Cancelled" || controller.message?.startsWith("Build cancelled") == true
@@ -135,6 +138,8 @@ class BuildService : Service() {
     private fun outcomeFor(state: BuildNoticeState) = when {
         state.storageError -> BuildNotifications.Outcome.STORAGE_ERROR
         cancelRequested || state.cancelled -> BuildNotifications.Outcome.CANCELLED
+        // PUB answered, asked something or left the app unchanged: a reply to read, not a failed or finished build.
+        state.replied -> BuildNotifications.Outcome.REPLIED
         !state.hasDraft -> BuildNotifications.Outcome.FAILED
         state.needsReview -> BuildNotifications.Outcome.NEEDS_REVIEW
         else -> BuildNotifications.Outcome.READY
@@ -163,7 +168,8 @@ class BuildService : Service() {
         terminal = true; expectedStop = true
         releaseWakeLock()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        BuildNotifications.result(this, outcome)
+        // A reply the user is already looking at needs no notification.
+        if (!(outcome == BuildNotifications.Outcome.REPLIED && runCatching { controller.visible }.getOrDefault(false))) BuildNotifications.result(this, outcome)
         stopSelfResult(lastStartId)
     }
 
@@ -228,7 +234,7 @@ class BuildService : Service() {
 }
 
 private data class BuildNoticeState(val running: Boolean, val phase: String, val hasDraft: Boolean,
-    val needsReview: Boolean, val storageError: Boolean, val cancelled: Boolean)
+    val needsReview: Boolean, val storageError: Boolean, val cancelled: Boolean, val replied: Boolean = false, val seen: Boolean = false)
 
 /** Intentionally generic notifications: no prompt, app name, account identity, code or review text. */
 internal object BuildNotifications {
@@ -236,7 +242,7 @@ internal object BuildNotifications {
     const val RESULT_ID = 4102
     const val ONGOING_CHANNEL = "pub_build_progress"
     const val RESULT_CHANNEL = "pub_build_results"
-    enum class Outcome { READY, NEEDS_REVIEW, FAILED, CANCELLED, INTERRUPTED, STORAGE_ERROR }
+    enum class Outcome { READY, NEEDS_REVIEW, FAILED, CANCELLED, INTERRUPTED, STORAGE_ERROR, REPLIED }
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -254,6 +260,8 @@ internal object BuildNotifications {
         if (capturing) return "Rendering the app preview…"
         val label = busy?.lowercase(Locale.ROOT).orEmpty()
         return when {
+            // The lead agent is deciding whether to answer, ask or build.
+            "reading" in label -> "Reading your message…"
             "research" in label -> "Researching similar apps…"
             "planning" in label -> "Planning the screens…"
             // Before the repair and "check" rules, so behavior testing is never shown as a screenshot check.
@@ -271,7 +279,7 @@ internal object BuildNotifications {
             .putExtra("open_builder", true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     fun ongoing(context: Context, phase: String, token: String?): Notification = Notification.Builder(context, ONGOING_CHANNEL)
-        .setSmallIcon(R.drawable.ic_build_notification).setContentTitle("PUB is building your app")
+        .setSmallIcon(R.drawable.ic_build_notification).setContentTitle("PUB is working on your app")
         .setContentText(phase).setContentIntent(openBuilder(context)).setCategory(Notification.CATEGORY_PROGRESS)
         .setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
         .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -298,6 +306,7 @@ internal object BuildNotifications {
             Outcome.CANCELLED -> "Build cancelled" to "Open PUB to view any completed draft and build history."
             Outcome.INTERRUPTED -> "Build interrupted" to "Open PUB to view saved progress. No build was automatically retried."
             Outcome.STORAGE_ERROR -> "Build needs attention" to "Open PUB and check available phone storage."
+            Outcome.REPLIED -> "PUB replied" to "Open PUB to read the reply to your message."
         }
         return Notification.Builder(context, RESULT_CHANNEL).setSmallIcon(R.drawable.ic_build_notification)
             .setContentTitle(title).setContentText(text).setContentIntent(openBuilder(context))

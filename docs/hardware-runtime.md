@@ -21,7 +21,7 @@ Settings → Hardware check is a local diagnostic app using the ordinary sandbox
 | sensors | Available motion, rotation, environmental, step and hinge sensors | Up to4 streams at1–10Hz; max10min per stream; Android activity grant for steps; no health/private sensor data |
 | bluetooth | Bounded BLE discovery, native picker, GATT discovery/read/write/notifications; secure paired RFCOMM | One selected device per session; known UUIDs/protocol needed; no raw MAC access from scripts |
 | audio | Native headphone/speaker route, device availability, short tones, offline TTS | Route waits for input/output readiness; disconnect stops microphone; no ANC/vendor-specific headphone controls |
-| microphone.pitch | Native pitch/confidence/level | No raw audio files or speech transcription to generated apps |
+| microphone.pitch | Native measurements about 20 times a second: fundamental 65–400 Hz with confidence, overall level, strongest frequency 100 Hz–16 kHz (or the `peakRange` the app names) with its level and share, 22 third-octave band levels (`docs/microphone-spectrum.md`) | No raw audio, recording, playback, calibrated levels, sound recognition or speech transcription to generated apps |
 | haptics | Short vibration, stop | Max1 second |
 | torch | Flashlight on/off | Requires flash; camera may own it |
 | battery | Charge/level/temperature/voltage where present | Phone battery only |

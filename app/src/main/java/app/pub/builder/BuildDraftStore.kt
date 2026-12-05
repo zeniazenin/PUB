@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import app.pub.core.AppTestSuite
 import app.pub.core.ChecksReport
+import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
 import app.pub.core.ResearchBrief
 import app.pub.core.UiPlan
@@ -51,7 +52,12 @@ data class BuildDraftSnapshot(
      * The user's requests that produced the draft, oldest first: the build it started from, then each change made to it
      * (automatic repairs are not included). Empty without a draft and for snapshots before version 6.
      */
-    val requests: List<String> = emptyList()
+    val requests: List<String> = emptyList(),
+    /**
+     * What the user and PUB said about this app, oldest first: the builder's memory. It is kept without a draft too (a
+     * question PUB answered before anything was built). Empty for snapshots before version 7.
+     */
+    val conversation: Conversation = Conversation.EMPTY
 )
 
 /** Safe error text for the controller; the underlying cause is never incorporated into the message. */
@@ -138,6 +144,7 @@ class BuildDraftStore(context: Context) {
         addProperty("originalRequest", snapshot.originalRequest)
         add("uiPlan", snapshot.uiPlan?.let { JsonParser.parseString(it.toJson()) } ?: JsonNull.INSTANCE)
         add("requests", JsonArray().apply { snapshot.requests.forEach(::add) })
+        add("conversation", JsonParser.parseString(snapshot.conversation.toJson()))
     }
     private fun bundleJson(bundle: ProjectBundle): JsonObject {
         val text = bundle.toJson()
@@ -149,9 +156,9 @@ class BuildDraftStore(context: Context) {
             require(value.isJsonObject); PLACEHOLDER_BUNDLE
         }
         // Version 1 predates research, version 2 behavior checks, version 3 the original request, version 4 the UI
-        // plan and version 5 the draft's requests; each version has exactly its own field set.
+        // plan, version 5 the draft's requests and version 6 the conversation; each version has exactly its own field set.
         val version = root["version"]?.let { integer(root, "version") }
-        val fields = when (version) { 1 -> FIELDS_V1; 2 -> FIELDS_V2; 3 -> FIELDS_V3; 4 -> FIELDS_V4; 5 -> FIELDS_V5; VERSION -> FIELDS; else -> null }
+        val fields = when (version) { 1 -> FIELDS_V1; 2 -> FIELDS_V2; 3 -> FIELDS_V3; 4 -> FIELDS_V4; 5 -> FIELDS_V5; 6 -> FIELDS_V6; VERSION -> FIELDS; else -> null }
         require(fields != null) { "Unsupported draft version" }
         require(root.keySet() == fields) { "Unexpected draft fields" }
         val session = string(root, "sessionId", 36).also { require(validUuid(it)) }
@@ -194,10 +201,14 @@ class BuildDraftStore(context: Context) {
                 request.asString.also { require(it.isNotBlank() && it.length <= 8000) { "Invalid draft request" } }
             }
         } ?: emptyList()
+        val conversation = root["conversation"]?.let { value ->
+            require(value.isJsonObject) { "Invalid conversation" }
+            Conversation.parse(value.toString())
+        } ?: Conversation.EMPTY
         return BuildDraftSnapshot(string(root, "prompt", 8000), session, editing, draft, history,
             string(root, "draftRequest", 8000), string(root, "draftModel", 200), pass,
             nullableString(root, "message", 1000), nullableString(root, "visualReview", 6000),
-            nullableString(root, "visualReviewError", 6000), root["running"].asBoolean, research, tests, checks, original, plan, requests)
+            nullableString(root, "visualReviewError", 6000), root["running"].asBoolean, research, tests, checks, original, plan, requests, conversation)
     }
     private fun decodeBundle(value: JsonElement): ProjectBundle {
         require(value.isJsonObject)
@@ -243,9 +254,9 @@ class BuildDraftStore(context: Context) {
         const val MAX_SNAPSHOT_BYTES = 40 * 1024 * 1024
         /**
          * Written version. Version 1 (no research), version 2 (no tests or checks), version 3 (no original request),
-         * version 4 (no UI plan) and version 5 (no draft requests) files are still read.
+         * version 4 (no UI plan), version 5 (no draft requests) and version 6 (no conversation) files are still read.
          */
-        const val VERSION = 6
+        const val VERSION = 7
         /** The most requests a draft keeps: its first one and the latest changes. */
         const val MAX_REQUESTS = 100
         private val FIELDS_V1 = setOf("version", "prompt", "sessionId", "editingProject", "draft", "draftHistoryId", "draftRequest", "draftModel", "repairPass", "message", "visualReview", "visualReviewError", "running")
@@ -253,7 +264,8 @@ class BuildDraftStore(context: Context) {
         private val FIELDS_V3 = FIELDS_V2 + setOf("tests", "checks")
         private val FIELDS_V4 = FIELDS_V3 + "originalRequest"
         private val FIELDS_V5 = FIELDS_V4 + "uiPlan"
-        private val FIELDS = FIELDS_V5 + "requests"
+        private val FIELDS_V6 = FIELDS_V5 + "requests"
+        private val FIELDS = FIELDS_V6 + "conversation"
         private val lock = Any()
         // Per file path: the version of the snapshot file this process last read or wrote successfully.
         private val verified = mutableMapOf<String, FileSignature>()

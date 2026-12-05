@@ -64,7 +64,7 @@ class PromptHistoryStore(context: Context) {
         entry
     }
     fun update(id: String, status: String, title: String? = null): Boolean = synchronized(lock) {
-        require(status in setOf("ready", "failed", "cancelled"))
+        require(status in setOf("ready", "failed", "cancelled", "unchanged"))
         require(title == null || title.length <= 120)
         val old = read()
         val index = old.indexOfFirst { it.id == id }
@@ -222,7 +222,8 @@ class PromptHistoryStore(context: Context) {
         private val OPTIONAL_FIELDS = setOf("sessionId", "review", "automatic", "research", "checks")
         private const val MAX_RECORDS = 50_000
         private const val MAX_FILE_BYTES = 10_500_000
-        private val STATUSES = setOf("building", "ready", "failed", "cancelled", "saved")
+        // "unchanged": the build ran and returned the app as it was, so there was nothing new to review or save.
+        private val STATUSES = setOf("building", "ready", "failed", "cancelled", "saved", "unchanged")
         private val lock = Any()
         // Per file path, guarded by [lock]: the last validated entries and the file version they came from.
         private val cache = mutableMapOf<String, Pair<FileSignature, List<PromptHistoryEntry>>>()

@@ -17,6 +17,31 @@ public class UiPacketTest {
     }
     @Test(expected=IllegalArgumentException.class) public void unknownNativeComponentRejected() { UiPacket.parse("{\"ui\":{\"type\":\"WebView\"}}"); }
     @Test(expected=IllegalArgumentException.class) public void invalidMeterRejected() { UiPacket.parse("{\"ui\":{\"type\":\"meter\",\"value\":1e100}}"); }
+    /** A live bar chart: a spectrum of the microphone's bands, or a short history of readings. */
+    @Test public void barsHoldUpToThirtyTwoFiniteLevelsAndADescription() {
+        StringBuilder spectrum = new StringBuilder();
+        for (int i = 0; i < SoundAnalyzer.BANDS; i++) spectrum.append(i == 0 ? "" : ",").append(i / 100.0);
+        UiPacket.parse("{\"ui\":{\"type\":\"bars\",\"values\":[" + spectrum + "],\"description\":\"Spectrum, 125 Hz to 16 kHz\",\"mark\":9,\"startLabel\":\"125 Hz\",\"endLabel\":\"16 kHz\"}}");
+        // Before the first reading there is nothing to draw yet; out-of-range levels are clamped when drawn.
+        UiPacket.parse("{\"ui\":{\"type\":\"bars\",\"values\":[],\"description\":\"Level history\"}}");
+        UiPacket.parse("{\"ui\":{\"type\":\"bars\",\"values\":[-0.2,1.3,0,1],\"description\":\"Levels\"}}");
+        UiPacket.parse("{\"ui\":{\"type\":\"card\",\"action\":\"open\",\"children\":[{\"type\":\"bars\",\"values\":[0.5],\"description\":\"Levels\"}]}}");
+        for (String invalid : new String[] {
+                "{\"type\":\"bars\",\"description\":\"No values\"}",
+                "{\"type\":\"bars\",\"values\":0.5,\"description\":\"Not an array\"}",
+                "{\"type\":\"bars\",\"values\":[0.5]}",
+                "{\"type\":\"bars\",\"values\":[0.5],\"description\":\"  \"}",
+                // JSON.stringify turns NaN and Infinity into null.
+                "{\"type\":\"bars\",\"values\":[0.5,null],\"description\":\"A NaN level\"}",
+                "{\"type\":\"bars\",\"values\":[\"0.5\"],\"description\":\"Text\"}",
+                "{\"type\":\"bars\",\"values\":[1e9],\"description\":\"Absurd\"}",
+                "{\"type\":\"bars\",\"values\":[0.5],\"description\":\"Mark\",\"mark\":\"2\"}",
+                "{\"type\":\"bars\",\"values\":[0.5],\"description\":\"Label\",\"startLabel\":\"" + "x".repeat(UiPacket.MAX_BARS_LABEL + 1) + "\"}",
+                "{\"type\":\"bars\",\"values\":[" + "0,".repeat(UiPacket.MAX_BARS) + "0],\"description\":\"Too many\"}"}) {
+            try { UiPacket.parse("{\"ui\":" + invalid + "}"); org.junit.Assert.fail("Accepted " + invalid); }
+            catch (RuntimeException expected) { /* rejected */ }
+        }
+    }
     @Test(expected=IllegalArgumentException.class) public void excessiveDepthRejected() {
         String node="{\"type\":\"text\",\"text\":\"x\"}";
         for(int i=0;i<12;i++) node="{\"type\":\"column\",\"children\":["+node+"]}";

@@ -109,7 +109,7 @@ A draft is in [`privacy-policy.md`](privacy-policy.md). It names LTTL LLC as the
 
 PUB links to `https://github.com/zeniazenin/PUB/blob/main/docs/privacy-policy.md` by default, so the link works once you push. To host the policy on the LLC website instead, set `pub.privacyPolicyUrl`. Either way, use the same URL in Play Console. It must be publicly reachable and not a PDF. The draft covers:
 
-- **What leaves the phone, and to whom.** When the user builds or edits an app, PUB sends OpenAI the app description, phone model, Android version, API level, screen size, font scale, locale, theme, hardware availability and PUB's capability list. Edits also send the app's code, and its saved request, research brief and checks. Research requests send only the description (and, for edits, the app's name, description and brief). This goes through the user's own ChatGPT account and is subject to OpenAI's privacy policy. Content reports, once added, go to you.
+- **What leaves the phone, and to whom.** (Updated December 5, 2026 for the build agent, `docs/build-agent.md`: every message in the builder, questions included, is first sent in one request with the builder conversation so far (the user's earlier messages and PUB's replies), the phone details below and, for an existing app, its code; research, planning and building also receive that conversation. The hosted privacy policy and the Data safety answers must describe this before release; `docs/privacy-policy.md` has the new text.) When the user builds or edits an app, PUB sends OpenAI the app description, phone model, Android version, API level, screen size, font scale, locale, theme, hardware availability and PUB's capability list. Edits also send the app's code, and its saved request, research brief and checks. Research requests send only the description (and, for edits, the app's name, description and brief). This goes through the user's own ChatGPT account and is subject to OpenAI's privacy policy. Content reports, once added, go to you.
 - **What stays on the phone.** Saved apps and their data, photos, private files, picked documents, location and sensor readings, Bluetooth and USB data, and the encrypted ChatGPT tokens. PUB has no servers, ads, analytics or tracking, and doesn't sell data.
 - **Dictation.** It's handled by Android's speech service, which may process audio online. PUB receives only text.
 - **Permissions**, each with what it's used for.
@@ -157,7 +157,7 @@ Reviewers must be able to use the builder, which needs a ChatGPT account. Create
 
 ### Data safety draft
 
-Data processed only on the phone doesn't count as collected. Camera, microphone, location, sensors, files and saved app data never leave the phone through PUB, so you don't declare them.
+Data processed only on the phone doesn't count as collected. Camera, microphone, location, sensors, files and saved app data never leave the phone through PUB, so you don't declare them. (Since December 5, 2026 microphone apps receive frequency measurements as well as pitch and loudness, `docs/microphone-spectrum.md`. They are still computed and kept on the phone, so the answer does not change, but the hosted privacy policy's microphone sentence and the permission table must match `docs/privacy-policy.md` before release.)
 
 | Question | Answer |
 |---|---|

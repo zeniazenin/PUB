@@ -23,6 +23,8 @@ class VisualReview(private val auth: ChatGptAuth) {
     companion object {
         /** In a formatted review's first line when the screenshot showed issues to fix. */
         const val FIXES_NEEDED = "visible fixes needed"
+        /** In the first line of a check that could not judge the screenshot. */
+        const val UNVERIFIED = "could not be verified"
         const val SCOPE_NOTE = "Initial visible screen only. This review is advisory; it does not test interactions, calculations, scrolling, permissions, hardware, saved data or other screen states."
 
         /**
@@ -87,11 +89,12 @@ class VisualReview(private val auth: ChatGptAuth) {
         fun formatFindings(findings: String): String = formatDecision(VisualReviewDecision.parse(findings))
 
         fun formatDecision(decision: VisualReviewDecision): String = buildString {
-            append("Visual review — ")
+            // A check of the first screen's look only: a pass never says the user's request was carried out.
+            append("Screen check — ")
             append(when (decision.status) {
-                "pass" -> "no visible fixes identified"
+                "pass" -> "the first screen looks right"
                 "fix" -> FIXES_NEEDED
-                else -> "screenshot could not be verified"
+                else -> "screenshot $UNVERIFIED"
             })
             append("\n\n").append(decision.summary.trim())
             if (decision.issues.isNotEmpty()) {

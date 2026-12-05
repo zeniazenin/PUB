@@ -2,6 +2,8 @@
 
 Implemented November 24, 2026 in `C:\Projects\PUB_app`.
 
+**Updated December 5, 2026** (`docs/build-agent.md`): the change box now takes questions as well as changes and its button reads **Send**; PUB's reply to the latest message is shown under the draft's name; the **Conversation** thread (what you said and what PUB replied) replaces "What you asked for"; a change that returns the same app is reported as "No change made" instead of becoming a new draft; a small change may skip research or planning; the visual review is labelled **Screen check**; and the draft snapshot is version 7 with the conversation. The text below describes the November behavior where it has not changed.
+
 ## Behavior
 
 - **Review step.** Once a draft exists, the builder shows its second step, Review (see `docs/design-language.md`): the draft (icon, name, description, and its checks, visual check and access side by side) first, then **Adjust** with a **Request changes** box, and How it was built folded away below. **Try it** and **Continue** (to Publish) are pinned at the bottom.

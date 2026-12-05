@@ -21,6 +21,7 @@ import app.pub.core.FilesContract
 import app.pub.core.HardwareContract
 import app.pub.core.PhoneFilesContract
 import app.pub.core.UiPacket
+import app.pub.core.SoundReading
 import app.pub.core.ProjectBundle
 import app.pub.projects.AppFiles
 import app.pub.projects.AppSpecStore
@@ -250,12 +251,11 @@ class HostModel(application: Application) : AndroidViewModel(application) {
             microphoneMessage = message
             runtime?.send(event("status").apply { addProperty("listening", active); addProperty("message", message) })
         },
-        pitch = { result, rate ->
+        pitch = { reading, rate ->
             sampleRate = rate
             pitchFrames++
-            runtime?.send(event("pitch").apply {
-                addProperty("hz", result.hz); addProperty("confidence", result.confidence); addProperty("rms", result.rms)
-            }, disposable = true)
+            // hz, confidence and rms as before, plus the strongest frequency and the band levels (SoundReading.writeTo).
+            runtime?.send(event("pitch").apply { reading.writeTo(this) }, disposable = true)
         })
 
     init { runCatching {media.cleanupTemporary()};files.cleanupAtStartup { store.contains(it) };phoneFiles.cleanupAtStartup { store.contains(it) };syncPolicies();refreshProjects() }
@@ -431,7 +431,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
                     if(effect["capability"].asString=="audio" && effect["operation"].asString in setOf("route","routeReset")) broker.stop("Changing audio route")
                     hardwareBroker().request(effect,hardwareIntent)
                 }
-                "microphone.start" -> { if (hardwareIntent) { hardwareIntent = false; broker.start() } }
+                "microphone.start" -> { if (hardwareIntent) { hardwareIntent = false; broker.start(SoundReading.peakRange(effect)) } }
                 "microphone.stop" -> broker.stop()
                 "storage.save" -> {
                     require("storage.project" in capabilities) { "Storage capability was not declared" }

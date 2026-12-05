@@ -212,16 +212,18 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
                         if (destination != "settings" && destination != "help" && destination != "inventory" && destination != "style" && destination != "history")
                             IconButton(onClick = openSettings, modifier = Modifier.testTag("settings")) { Icon(PubIcons.Settings, "Settings", Modifier.size(22.dp)) }
                     }
-                    if(destination=="launcher" && (builder.buildInProgress || builder.hasBuildResult)) {
+                    if(destination=="launcher" && (builder.buildInProgress || builder.hasBuildResult || builder.lastTurnReplied)) {
                         val colors = MaterialTheme.colorScheme
                         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp).fillMaxWidth().clip(MaterialTheme.shapes.medium)
                             .background(colors.secondaryContainer.copy(alpha = .55f)).clickable(onClickLabel = "Open the builder") { destination = "builder" }
                             .padding(horizontal = 16.dp, vertical = 14.dp).testTag("resume-build"),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(colors.primary))
-                            Text(if(builder.buildInProgress) "Build in progress" else "Draft ready to review", style = MaterialTheme.typography.titleSmall,
+                            // A reply that built nothing is a reply, and a turn without a draft never claims one.
+                            val replied=builder.lastTurnReplied && !builder.buildInProgress
+                            Text(when { builder.buildInProgress -> "Build in progress"; replied -> "PUB replied"; builder.draft!=null -> "Draft ready to review"; else -> "Build result" }, style = MaterialTheme.typography.titleSmall,
                                 color = colors.onSecondaryContainer, modifier = Modifier.weight(1f))
-                            Text(if(builder.buildInProgress) "View status" else "View build result", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                            Text(when { builder.buildInProgress -> "View status"; replied -> "Read reply"; else -> "View build result" }, style = MaterialTheme.typography.labelLarge, color = colors.primary)
                             Icon(PubIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.primary)
                         }
                     }
@@ -272,7 +274,7 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
             if (model.askPermission && model.projectOpen) AlertDialog(
                 onDismissRequest = model::deny,
                 title = { Text("Let ${model.projectName} use the microphone?") },
-                text = { Text("Pitch is measured on your phone. No audio is saved or uploaded by this app. Access ends when you close it or leave PUB.") },
+                text = { Text("PUB listens and gives this app live measurements: pitch, loudness and which frequencies are sounding. The app never gets the sound itself, no audio is recorded, and nothing is uploaded. Access ends when you close it or leave PUB.") },
                 confirmButton = { Column {
                     PubTextButton(onClick = model::allowSession) { Text("Allow this session") }
                     if (!model.preview) PubTextButton(onClick = model::allowProject) { Text("Always allow while open") }

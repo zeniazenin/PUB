@@ -7,7 +7,7 @@ import java.util.Set;
 public final class UiPacket {
     public final JsonObject ui;
     public final JsonArray effects;
-    private static final Set<String> TYPES = Set.of("column", "card", "row", "text", "item", "meter", "choices", "button", "input", "image", "graphic");
+    private static final Set<String> TYPES = Set.of("column", "card", "row", "text", "item", "meter", "bars", "choices", "button", "input", "image", "graphic");
     private static final Set<String> GRAPHIC_FIELDS = Set.of("type", "asset", "description", "highlight");
     private static final Set<String> EFFECTS = Set.of("microphone.start", "microphone.stop", "storage.save", "hardware.request", FilesContract.EFFECT);
     /** Characters of a text node; style "paragraph" (start-aligned reading text) allows {@link #MAX_PARAGRAPH}. */
@@ -24,6 +24,10 @@ public final class UiPacket {
     public static final int MAX_ROW_CHILDREN = 8;
     /** Characters of a list item's title, supporting text and trailing text. */
     public static final int MAX_ITEM_TITLE = 120, MAX_ITEM_SUPPORTING = 240, MAX_ITEM_TRAILING = 40;
+    /** Bars of one bars node: enough for a spectrum or a short level history. */
+    public static final int MAX_BARS = 32;
+    /** Characters of the captions under the first and the last bar. */
+    public static final int MAX_BARS_LABEL = 24;
     /** Components that react to a tap or typing; a tappable card is one button and holds none of them. */
     private static final Set<String> INTERACTIVE = Set.of("button", "input", "choices", "item", "card");
     private UiPacket(JsonObject ui, JsonArray effects) { this.ui = ui; this.effects = effects; }
@@ -39,6 +43,8 @@ public final class UiPacket {
             JsonObject effect = item.getAsJsonObject();
             if (!EFFECTS.contains(effect.get("type").getAsString())) throw new IllegalArgumentException("Unknown effect");
             if ("hardware.request".equals(effect.get("type").getAsString())) HardwareContract.validate(effect);
+            // Listening may name the frequency range its strongest frequency is searched in.
+            if ("microphone.start".equals(effect.get("type").getAsString())) SoundReading.peakRange(effect);
             if (FilesContract.EFFECT.equals(effect.get("type").getAsString())) FilesContract.validate(effect);
         }
         return new UiPacket(ui, effects);
@@ -126,6 +132,18 @@ public final class UiPacket {
                 if (!Double.isFinite(value) || Math.abs(value) > 100) throw new IllegalArgumentException("Invalid meter");
                 optionalBoolean(node, "active");
                 break;
+            case "bars": {
+                // A live bar chart (a spectrum, a level history). Values are levels 0..1; the renderer clamps them.
+                if (!node.has("values") || !node.get("values").isJsonArray()) throw new IllegalArgumentException("Expected bars values array");
+                JsonArray values = node.getAsJsonArray("values");
+                if (values.size() > MAX_BARS) throw new IllegalArgumentException("Too many bars");
+                for (JsonElement bar : values) number(bar, "bars value");
+                if (text(node, "description", 200).isBlank()) throw new IllegalArgumentException("Bars description required");
+                if (node.has("mark")) number(node.get("mark"), "bars mark");
+                if (node.has("startLabel")) text(node, "startLabel", MAX_BARS_LABEL);
+                if (node.has("endLabel")) text(node, "endLabel", MAX_BARS_LABEL);
+                break;
+            }
             case "choices":
                 JsonArray options = node.getAsJsonArray("options");
                 if (options.size() > 8) throw new IllegalArgumentException("Too many choices");
@@ -149,6 +167,13 @@ public final class UiPacket {
         if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("Expected text for " + key);
         String value = element.getAsString();
         if (value.length() > limit) throw new IllegalArgumentException("Text exceeds limit");
+        return value;
+    }
+    /** A finite JSON number of sane size (a script's NaN arrives as null and is rejected here). */
+    private static double number(JsonElement element, String what) {
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("Expected number for " + what);
+        double value = element.getAsDouble();
+        if (!Double.isFinite(value) || Math.abs(value) > 100) throw new IllegalArgumentException("Invalid " + what);
         return value;
     }
     /** An optional boolean field; absent is false. */

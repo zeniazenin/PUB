@@ -91,5 +91,6 @@ private fun statusLabel(entry: PromptHistoryEntry) = when (entry.status) {
     "failed" -> "Failed"
     "cancelled" -> if (entry.interrupted) "Interrupted" else "Cancelled"
     "saved" -> "Saved"
+    "unchanged" -> "No change made"
     else -> entry.status
 }

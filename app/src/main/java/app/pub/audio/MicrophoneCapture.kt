@@ -9,6 +9,8 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import app.pub.core.PitchDetector
+import app.pub.core.SoundAnalyzer
+import app.pub.core.SoundReading
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
@@ -20,7 +22,7 @@ class MicrophoneCapture(private val context: Context) {
     @Volatile private var recorder: AudioRecord? = null
 
     @SuppressLint("MissingPermission") // The broker checks before start and for every delivered result.
-    fun start(onPitch: (PitchDetector.Result, Int) -> Unit, onError: (String) -> Unit, input: android.media.AudioDeviceInfo? = null) {
+    fun start(onPitch: (SoundReading, Int) -> Unit, onError: (String) -> Unit, input: android.media.AudioDeviceInfo? = null, peakRange: DoubleArray? = null) {
         stop()
         val token = generation.get()
         executor.execute {
@@ -39,9 +41,11 @@ class MicrophoneCapture(private val context: Context) {
                 val capture = checkNotNull(audio) { "No supported microphone configuration" }
                 if(input != null) check(capture.setPreferredDevice(input)) { "Selected microphone route is unavailable" }
                 val rate = capture.sampleRate
-                val detector = PitchDetector(rate, 4096, 65.0, 400.0)
-                val raw = ShortArray(2048)
-                val frame = FloatArray(4096)
+                val detector = PitchDetector(rate, SoundReading.FRAME, SoundReading.PITCH_MIN_HZ, SoundReading.PITCH_MAX_HZ)
+                // The spectrum of the same frame: where the energy is up to 16 kHz, which the pitch detector's band does not cover.
+                val analyzer = if (peakRange == null) SoundAnalyzer(rate) else SoundAnalyzer(rate, peakRange[0], peakRange[1])
+                val raw = ShortArray(SoundReading.HOP)
+                val frame = FloatArray(SoundReading.FRAME)
                 var filled = 0
                 synchronized(captureLock) {
                     if (generation.get() != token) return@execute
@@ -71,7 +75,8 @@ class MicrophoneCapture(private val context: Context) {
                     for (i in 0 until count) frame[filled + i] = raw[i] / 32768f
                     filled += count
                     if (filled == frame.size) {
-                        val result = detector.detect(frame)
+                        // Both results own their data, so they can cross to the main thread while the frame is reused.
+                        val result = SoundReading(detector.detect(frame), analyzer.analyze(frame))
                         main.post { if (generation.get() == token) onPitch(result, rate) }
                     }
                 }

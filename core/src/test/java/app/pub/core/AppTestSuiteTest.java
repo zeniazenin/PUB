@@ -173,14 +173,15 @@ public class AppTestSuiteTest {
         JsonObject nearZero = node("meter"); nearZero.addProperty("value", -0.04);
         JsonObject image = node("image"); image.addProperty("asset", "3f1c0f59-3c39-4a6f-9f6c-2f0b9a6e6f10.jpg"); image.addProperty("description", "Receipt photo");
         JsonObject graphic = node("graphic"); graphic.addProperty("asset", "chart"); graphic.addProperty("description", "Bar chart of tips");
+        JsonObject bars = node("bars"); bars.add("values", new com.google.gson.JsonArray()); bars.addProperty("description", "Spectrum of the sound");
         JsonObject blank = text("   ");
         JsonObject unlabeled = input("", "note", "hello");
         JsonObject ui = column(text("Tip calculator"), input("Bill amount", "bill", "100"), unlabeled,
                 choices("tip-15", "10%", "tip-10", "15%", "tip-15"), button("Reset", "reset"), meter, nearZero, image,
-                column(graphic, blank));
+                column(graphic, blank), bars);
         UiPacket.parse("{\"ui\":" + ui + "}"); // The fixture is a valid UI tree.
         assertEquals(List.of("Tip calculator", "Bill amount: 100", "hello", "10%", "[selected] 15%", "Reset",
-                "meter -12.0", "meter 0.0", "Receipt photo", "Bar chart of tips"), AppTestSuite.visibleLines(ui));
+                "meter -12.0", "meter 0.0", "Receipt photo", "Bar chart of tips", "Spectrum of the sound"), AppTestSuite.visibleLines(ui));
         assertEquals(String.join("\n", AppTestSuite.visibleLines(ui)), AppTestSuite.visibleText(ui));
     }
 

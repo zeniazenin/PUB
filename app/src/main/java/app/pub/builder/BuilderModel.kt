@@ -41,6 +41,13 @@ interface BuilderState {
      * change to a saved app), then each change made to the draft. Automatic repairs are not included; empty without a draft.
      */
     val draftRequests:List<String>
+    /**
+     * What the user and PUB said about this app, oldest first: the user's messages and PUB's replies (answers, questions,
+     * what a build did and could not do). It is the builder's memory, kept with the draft and with a saved app.
+     */
+    val conversation:app.pub.core.Conversation
+    /** The latest turn ended in a reply instead of a new draft: an answer, a question, or a build that changed nothing. */
+    val lastTurnReplied:Boolean
     /** Research for the build in progress or the current draft; null when research was skipped or failed. */
     val researchBrief:app.pub.core.ResearchBrief?
     /** Short notice when research fell back to model knowledge or could not complete. */
@@ -77,7 +84,10 @@ interface BuilderState {
     fun useAutomaticModel()
     fun refreshModels()
     fun disconnect()
+    /** Sends the message in [prompt] to the lead agent, which answers it, asks about it or builds. */
     fun generate(context:String)
+    /** Builds the user's latest message although PUB answered it or asked about it instead. */
+    fun buildAnyway(context:String)
     fun clearDraft()
     fun captureFailed(reason:String)
     fun captureFailed(token:String,reason:String)

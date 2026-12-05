@@ -11,6 +11,7 @@ import app.pub.builder.BuildDraftStore
 import app.pub.builder.BuildDraftStoreException
 import app.pub.core.AppTestSuite
 import app.pub.core.ChecksReport
+import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
 import app.pub.core.ResearchBrief
 import app.pub.core.UiPlan
@@ -77,7 +78,10 @@ class BuildDraftStoreTest {
         message = "Review ready", visualReview = "The labels are readable.", visualReviewError = null, running = false,
         research = research(), tests = tests(), checks = checks(),
         originalRequest = "A practice timer with start and stop.\nKeep café 🎸 text.", uiPlan = plan(),
-        requests = listOf("A practice timer with start and stop.\nKeep café 🎸 text.", "Make the timer calmer.")
+        requests = listOf("A practice timer with start and stop.\nKeep café 🎸 text.", "Make the timer calmer."),
+        conversation = Conversation.EMPTY.plusUser("A practice timer with start and stop.\nKeep café 🎸 text.")
+            .plusPub(Conversation.BUILT, "Built Practice timer.\n\nCouldn't do:\n• Alarm when done: PUB has no timers")
+            .plusUser("Make the timer calmer.").plusPub(Conversation.BUILT, "Updated Practice timer.")
     )
     private fun assertSameContent(expected: BuildDraftSnapshot, actual: BuildDraftSnapshot) {
         assertEquals(expected.prompt, actual.prompt); assertEquals(expected.sessionId, actual.sessionId)
@@ -93,6 +97,7 @@ class BuildDraftStoreTest {
         assertEquals(expected.originalRequest, actual.originalRequest)
         assertEquals(expected.uiPlan?.toJson(), actual.uiPlan?.toJson())
         assertEquals(expected.requests, actual.requests)
+        assertEquals(expected.conversation.toJson(), actual.conversation.toJson())
     }
 
     @Test fun editingBaselineDraftAndGeneratedAssetsSurviveReload() {
@@ -100,7 +105,7 @@ class BuildDraftStoreTest {
         val expected = snapshot(); store.write(expected)
         assertSameContent(expected, BuildDraftStore(context).read()!!)
         val root = JsonParser.parseString(file.readText()).asJsonObject
-        assertEquals(setOf("version", "prompt", "sessionId", "editingProject", "draft", "draftHistoryId", "draftRequest", "draftModel", "repairPass", "message", "visualReview", "visualReviewError", "running", "research", "tests", "checks", "originalRequest", "uiPlan", "requests"), root.keySet())
+        assertEquals(setOf("version", "prompt", "sessionId", "editingProject", "draft", "draftHistoryId", "draftRequest", "draftModel", "repairPass", "message", "visualReview", "visualReviewError", "running", "research", "tests", "checks", "originalRequest", "uiPlan", "requests", "conversation"), root.keySet())
         assertEquals(BuildDraftStore.VERSION, root["version"].asInt)
         assertEquals(setOf("id", "bundle"), root.getAsJsonObject("editingProject").keySet())
     }
@@ -115,10 +120,10 @@ class BuildDraftStoreTest {
         assertNull(BuildDraftStore(context).read()!!.research)
         assertTrue(JsonParser.parseString(file.readText()).asJsonObject["research"].isJsonNull)
         // A file written before research existed: version 1 and no research, tests, checks or original request fields.
-        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("research"); remove("tests"); remove("checks"); remove("originalRequest"); remove("uiPlan"); remove("requests"); addProperty("version", 1) }
+        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("research"); remove("tests"); remove("checks"); remove("originalRequest"); remove("uiPlan"); remove("requests"); remove("conversation"); addProperty("version", 1) }
         file.writeText(legacy.toString())
         val loaded = BuildDraftStore(context).read()!!
-        assertSameContent(withoutResearch.copy(tests = null, checks = null, originalRequest = null, uiPlan = null, requests = emptyList()), loaded)
+        assertSameContent(withoutResearch.copy(tests = null, checks = null, originalRequest = null, uiPlan = null, requests = emptyList(), conversation = Conversation.EMPTY), loaded)
         store.write(expected) // A version 1 file can be replaced by the current version.
         assertSameContent(expected, store.read()!!)
     }
@@ -136,9 +141,9 @@ class BuildDraftStoreTest {
         val noSuite = expected.copy(tests = null, checks = null); store.write(noSuite)
         assertSameContent(noSuite, BuildDraftStore(context).read()!!)
         // A file written before behavior checks existed: version 2, research but no tests, checks or original request.
-        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("tests"); remove("checks"); remove("originalRequest"); remove("uiPlan"); remove("requests"); addProperty("version", 2) }
+        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("tests"); remove("checks"); remove("originalRequest"); remove("uiPlan"); remove("requests"); remove("conversation"); addProperty("version", 2) }
         file.writeText(legacy.toString())
-        assertSameContent(noSuite.copy(originalRequest = null, uiPlan = null, requests = emptyList()), BuildDraftStore(context).read()!!)
+        assertSameContent(noSuite.copy(originalRequest = null, uiPlan = null, requests = emptyList(), conversation = Conversation.EMPTY), BuildDraftStore(context).read()!!)
         store.write(expected) // A version 2 file can be replaced by the current version.
         assertSameContent(expected, store.read()!!)
     }
@@ -191,15 +196,15 @@ class BuildDraftStoreTest {
         assertTrue(JsonParser.parseString(file.readText()).asJsonObject["originalRequest"].isJsonNull)
         // A file written before the original request was kept: version 3 with research, tests and checks.
         store.write(expected)
-        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("originalRequest"); remove("uiPlan"); remove("requests"); addProperty("version", 3) }
+        val legacy = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("originalRequest"); remove("uiPlan"); remove("requests"); remove("conversation"); addProperty("version", 3) }
         file.writeText(legacy.toString())
-        assertSameContent(withoutOriginal.copy(uiPlan = null, requests = emptyList()), BuildDraftStore(context).read()!!)
+        assertSameContent(withoutOriginal.copy(uiPlan = null, requests = emptyList(), conversation = Conversation.EMPTY), BuildDraftStore(context).read()!!)
         store.write(expected) // A version 3 file can be replaced by the current version.
         assertSameContent(expected, store.read()!!)
         // A file written before UI plans: version 4 with the original request but no plan.
-        val versionFour = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("uiPlan"); remove("requests"); addProperty("version", 4) }
+        val versionFour = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("uiPlan"); remove("requests"); remove("conversation"); addProperty("version", 4) }
         file.writeText(versionFour.toString())
-        assertSameContent(expected.copy(uiPlan = null, requests = emptyList()), BuildDraftStore(context).read()!!)
+        assertSameContent(expected.copy(uiPlan = null, requests = emptyList(), conversation = Conversation.EMPTY), BuildDraftStore(context).read()!!)
         store.write(expected)
         assertSameContent(expected, store.read()!!)
         // Bounds, type and version field sets are enforced like every other field.
@@ -233,9 +238,9 @@ class BuildDraftStoreTest {
         assertSameContent(none, BuildDraftStore(context).read()!!)
         // A file written before draft requests were kept: version 5 with a UI plan but no requests.
         store.write(expected)
-        val versionFive = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("requests"); addProperty("version", 5) }
+        val versionFive = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("requests"); remove("conversation"); addProperty("version", 5) }
         file.writeText(versionFive.toString())
-        assertSameContent(none, BuildDraftStore(context).read()!!)
+        assertSameContent(none.copy(conversation = Conversation.EMPTY), BuildDraftStore(context).read()!!)
         store.write(expected) // A version 5 file can be replaced by the current version.
         assertSameContent(expected, store.read()!!)
         // Type, bounds and field sets are enforced like every other field.
@@ -247,6 +252,38 @@ class BuildDraftStoreTest {
             valid.deepCopy().apply { add("requests", JsonArray().apply { add("x".repeat(8001)) }) },
             valid.deepCopy().apply { add("requests", JsonArray().apply { repeat(BuildDraftStore.MAX_REQUESTS + 1) { add("Change $it") } }) },
             valid.deepCopy().apply { remove("requests") }).forEach { invalid ->
+            val bytes = invalid.toString().toByteArray()
+            file.writeBytes(bytes)
+            assertThrows(BuildDraftStoreException::class.java) { store.read() }
+            assertArrayEquals(bytes, file.readBytes())
+        }
+        store.clear(); assertNull(store.read())
+    }
+
+    @Test fun theConversationRoundTripsWithoutADraftAndVersionSixSnapshotsStillLoad() {
+        val store = BuildDraftStore(context); val expected = snapshot(); store.write(expected)
+        val restored = BuildDraftStore(context).read()!!.conversation
+        assertEquals(listOf(Conversation.MESSAGE, Conversation.BUILT, Conversation.MESSAGE, Conversation.BUILT), restored.turns.map { it.kind })
+        assertTrue(restored.turns[1].text.contains("Alarm when done: PUB has no timers"))
+        // A question PUB answered before anything was built: a conversation without a draft.
+        val answered = expected.copy(editingProject = null, draft = null, draftHistoryId = null, draftRequest = "", draftModel = "", repairPass = 0,
+            message = null, visualReview = null, research = null, tests = null, checks = null, originalRequest = null, uiPlan = null, requests = emptyList(),
+            conversation = Conversation.EMPTY.plusUser("Can it mine bitcoin?").plusPub(Conversation.ANSWER, "No: apps get 150 ms per tap."))
+        store.write(answered); assertSameContent(answered, BuildDraftStore(context).read()!!)
+        // A file written before conversations were kept: version 6 with requests but no conversation.
+        store.write(expected)
+        val versionSix = JsonParser.parseString(file.readText()).asJsonObject.apply { remove("conversation"); addProperty("version", 6) }
+        file.writeText(versionSix.toString())
+        assertSameContent(expected.copy(conversation = Conversation.EMPTY), BuildDraftStore(context).read()!!)
+        store.write(expected) // A version 6 file can be replaced by the current version.
+        assertSameContent(expected, store.read()!!)
+        // Type, content and field sets are enforced like every other field.
+        val valid = JsonParser.parseString(file.readText()).asJsonObject
+        listOf(valid.deepCopy().apply { addProperty("conversation", "A timer") },
+            valid.deepCopy().apply { add("conversation", JsonArray()) },
+            valid.deepCopy().apply { getAsJsonObject("conversation").addProperty("mood", "calm") },
+            valid.deepCopy().apply { remove("conversation") },
+            valid.deepCopy().apply { addProperty("version", 6) }).forEach { invalid ->
             val bytes = invalid.toString().toByteArray()
             file.writeBytes(bytes)
             assertThrows(BuildDraftStoreException::class.java) { store.read() }

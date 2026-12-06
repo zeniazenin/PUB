@@ -54,7 +54,8 @@ my-pub-apps/
   water-tracker.pubapp                   the file you import on the phone
 ```
 
-The zip holds one folder, `pub-app-authoring`. Unzip it into your tool's skills folder inside the workspace.
+The zip holds one folder, `pub-app-authoring`. Unzip it into your tool's skills folder inside the workspace. If
+your download holds another zip instead of that folder (GitHub wraps build artifacts this way), unzip it once first.
 
 Windows (PowerShell), for Claude Code:
 

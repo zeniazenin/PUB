@@ -98,7 +98,8 @@ The kit's README (`kit/pub-app-authoring/README.md`) is the user's walkthrough a
 guide, Java, where each harness looks for skills, what to ask, the chat route, getting the file onto the phone and
 what to do when something fails. It ships inside the zip. The zip is built locally by `:kit:authoringKit`
 (`kit/build/distributions/pub-app-authoring.zip`) and by the GitHub workflow on every push, as the run's
-`pub-app-authoring` artifact; there is no release download yet.
+`pub-app-authoring` artifact, which needs a GitHub sign-in, expires, and may arrive as a zip around the kit's zip;
+there is no release download yet.
 
 The launchers (`tools/pub-kit`, `tools/pub-kit.cmd`) use `JAVA_HOME` when it is set, else `java` on the PATH, and
 exit with code 2 and one sentence when there is no Java, so an assistant falls back to writing the package by hand

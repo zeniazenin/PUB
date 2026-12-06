@@ -91,8 +91,18 @@ Three pieces, all generated from or built on the code the phone runs:
   app only the fields a running app receives (`DeviceProfile.APP_FIELDS`, the host's `deviceContext`), so source that
   reads an author-only field such as `device.locale` fails on the computer rather than on the phone.
 - **The authoring kit** (`kit/pub-app-authoring/`, zipped by `:kit:authoringKit` with the jar inside). `SKILL.md` in
-  the Agent Skills format, an `AGENTS.md` pointer, a README with per-harness setup, the guide for a typical phone
-  (`reference/pub-app-guide.md`) and a template project. A chat without file access needs only the guide.
+  the Agent Skills format, an `AGENTS.md` pointer, the guide for a typical phone (`reference/pub-app-guide.md`), a
+  template project and a README. A chat without file access needs only the guide.
+
+The kit's README (`kit/pub-app-authoring/README.md`) is the user's walkthrough and the only copy of it: saving the
+guide, Java, where each harness looks for skills, what to ask, the chat route, getting the file onto the phone and
+what to do when something fails. It ships inside the zip. The zip is built locally by `:kit:authoringKit`
+(`kit/build/distributions/pub-app-authoring.zip`) and by the GitHub workflow on every push, as the run's
+`pub-app-authoring` artifact; there is no release download yet.
+
+The launchers (`tools/pub-kit`, `tools/pub-kit.cmd`) use `JAVA_HOME` when it is set, else `java` on the PATH, and
+exit with code 2 and one sentence when there is no Java, so an assistant falls back to writing the package by hand
+instead of reading a shell error.
 
 `JsSupport` exists because the engine is Rhino 1.7.15.1, not a browser: default parameters, spread, classes, `?.`, `??`
 and async do not parse, and a closure over a `for (let ...)` variable sees the last value. `JsSupportTest` runs every
@@ -112,7 +122,35 @@ $env:PUB_UPDATE_GUIDE = "1"; .\tools\dev.ps1 :app:testDebugUnitTest; Remove-Item
 - `kit`: `MainTest` runs `check`, `pack` and `unpack` end to end, including refused apps and device selection.
 - `app` (JVM): `AuthoringGuideTest`, `AppPackagesTest` (size cap, non-text files, export text reads back).
 - `app` (phone): `AppPackageDeviceTest` imports a package as text, saves it from the preview, exports it and replaces
-  it keeping its data. It does not drive Android's file picker.
+  it keeping its data; checks that the saved guide describes the phone and that a running app's device fields equal
+  `DeviceProfile.APP_FIELDS`; and checks refusals and failing checks. It does not drive Android's file picker.
+
+Run on December 6, 2026, on a Samsung SM-S948U with Android 17:
+
+- `AppPackageDeviceTest`: 3 of 3 pass.
+- The whole device suite: 152 tests, 139 pass, 13 skip themselves (screenshot tests, live-model tests and the
+  screen-off test, which run only with their own argument), 0 fail.
+- Not tried on a phone, by test or by hand: Android's "open document" and "create document" pickers (choosing a
+  `.pubapp`, choosing where an export or the guide goes) and the **Paste from clipboard** button. The tests call the
+  model with text and a file in PUB's cache instead.
+- The kit's walkthrough was followed in an empty folder on Windows: unzip into `.claude/skills`, the no-Java message
+  with exit code 2, then check and pack with `JAVA_HOME` set. A fresh agent given only that folder and the request
+  "Make a PUB app that tracks how much water I drink each day" followed `SKILL.md` to a packed `.pubapp` with 8 of 8
+  checks passing and no failed check run. What it had to guess was then written into the skill and README: which
+  launcher each shell needs, what the package file is named, and what the checker cannot verify (the date, saved
+  data from an earlier run, hardware). That app was not imported on a phone.
+- The skill folders for Codex, Gemini CLI, Antigravity and Cursor and the Claude apps' upload are taken from their
+  documentation and were not tried.
+
+Known and left as they are:
+
+- The template is the sample app PUB ships (`AppPackagesTest` keeps them equal), and that sample repeats the app's
+  name as a heading and gives its number fields no `keyboard`, both against the builder's own UI contract.
+- The guide states the file limit (20 MB) and the limit of the app inside it (`packageBytes`, 16 MB) in different
+  places without connecting them, and quotes builder text about the icon, picture data and `report` that "What is
+  different outside PUB" overrides. `SKILL.md` says which one wins.
+- `pub-kit check` prints the first screen as plain lines without component types, and does not list the events it
+  sent.
 
 ## Limits
 

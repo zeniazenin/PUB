@@ -24,12 +24,16 @@ file. The app you write goes in the user's workspace, not in the skill folder; r
    lists syntax that fails in this engine (default parameters, spread, classes, `?.`, `??`, async) and one trap that
    fails silently (closures over a `for (let ...)` variable).
 3. If part of the request cannot be done in PUB (network, timers, notifications, background work, video and the rest
-   of the guide's "cannot do" list), tell the user before writing code and build the largest part that can.
+   of the guide's "cannot do" list), tell the user before writing code and build the largest part that can. In a run
+   with no conversation, put it first in your final reply.
+4. The guide's contracts are the builder's own text from the phone. Where they differ from "What is different outside
+   PUB" (the icon, picture pixels, `report`, research and the UI plan), that section wins.
 
 ## Steps
 
-1. Copy `template/tip-calculator` to a new folder named after the app, in the user's workspace, and replace its
-   contents. The folder holds:
+1. Copy `template/tip-calculator` to a new folder in the user's workspace, named after the app in lowercase with
+   hyphens (for example `water-tracker`), and replace its contents. The tool accepts a folder without `tests.json` or
+   `icon.json`; write both anyway. The folder holds:
    - `app.json`: name, description, capabilities (only those the source uses), and the user's request.
    - `main.js`: the whole source. It defines `dispatch(jsonText)` and returns a complete screen for every event,
      including events it does not know.
@@ -43,9 +47,12 @@ file. The app you write goes in the user's workspace, not in the skill folder; r
    <this skill's folder>/tools/pub-kit check <folder>
    ```
 
-   On Windows use `tools\pub-kit.cmd`. The tool needs Java 17 or newer. It loads the app in the engine the phone uses,
-   prints the first screen as text, sends the events a phone sends and runs the behavior checks. Exit code 0 means no
-   errors; 1 means the app has errors, listed with what to change; 2 means the tool could not run.
+   Choose the launcher by shell, not by system: in cmd or PowerShell run `tools\pub-kit.cmd`; in sh, bash or Git Bash
+   on Windows run `tools/pub-kit` with forward slashes. In PowerShell a quoted path needs the call operator:
+   `& "C:\path with spaces\tools\pub-kit.cmd" check <folder>`. The tool needs Java 17 or newer (`JAVA_HOME`, else
+   `java` on the PATH). It loads the app in the engine the phone uses, prints the first screen as text, sends the
+   events a phone sends and runs the behavior checks. Exit code 0 means no errors; 1 means the app has errors, listed
+   with what to change; 2 means the tool could not run.
 3. Fix every error and rerun until the result is OK. Read the printed first screen as the user would see it: the most
    important control near the top, short labels, nothing cut off by the 60-node limit. Treat warnings as work to do
    unless one plainly does not apply.
@@ -55,8 +62,12 @@ file. The app you write goes in the user's workspace, not in the skill folder; r
    <this skill's folder>/tools/pub-kit pack <folder>
    ```
 
-   This writes `<name>.pubapp` beside the folder and writes nothing while the check fails.
-5. Tell the user what you built, what you could not build and why, and how to get the file onto the phone: move it
+   This writes the package beside the folder, named after the app's name in `app.json` in lowercase with hyphens
+   (`Water Tracker` gives `water-tracker.pubapp`), and writes nothing while the check fails. `-o <file>` chooses
+   another place.
+5. Tell the user what you built, what you could not build and why, which behavior you could verify only by reading
+   the code (the tool cannot change the date, restore saved data from an earlier run or use hardware), and how to get
+   the file onto the phone: move it
    there (USB, a cloud drive, email or a message to themselves), open PUB, tap Import on the home screen and choose
    the file. PUB validates it, runs the checks again, shows a preview and saves it only when they choose to.
 

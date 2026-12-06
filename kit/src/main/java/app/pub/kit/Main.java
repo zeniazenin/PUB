@@ -80,7 +80,7 @@ public final class Main {
                     if (file.getParent() != null) Files.createDirectories(file.getParent());
                     Files.writeString(file, pkg.toJson(), StandardCharsets.UTF_8);
                     out.println("Wrote " + file);
-                    out.println("To put it on the phone: send the file to the phone (USB, a cloud drive, a message to yourself), then in PUB tap Import on Your apps and choose it.");
+                    out.println("To put it on the phone: send the file to the phone (USB, a cloud drive, a message to yourself), then in PUB tap Import on the home screen, then Choose file.");
                     return 0;
                 }
                 case "unpack": {

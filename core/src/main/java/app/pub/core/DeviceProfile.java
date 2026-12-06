@@ -93,7 +93,8 @@ public final class DeviceProfile {
         device.addProperty("fontScale", 1.0);
         device.addProperty("screenWidthDp", 411);
         device.addProperty("screenHeightDp", 891);
-        device.addProperty("uiTheme", "light");
+        // As the host reports it: the theme the style guide resolves to, so the two fields never disagree.
+        device.addProperty("uiTheme", StyleGuide.DEFAULT.dark(false) ? "dark" : "light");
         device.add("styleGuide", StyleGuide.DEFAULT.toJsonObject());
         device.addProperty("microphonePresent", true);
         device.addProperty("microphoneGloballyBlocked", false);

@@ -1,3 +1,9 @@
 #!/bin/sh
-# Runs pub-kit, the PUB app checker and packer. Needs Java 17 or newer.
-exec java -jar "$(dirname "$0")/pub-kit.jar" "$@"
+# Runs pub-kit, the PUB app checker and packer. Needs Java 17 or newer: JAVA_HOME if it is set, else java on the PATH.
+JAVA=java
+if [ -n "$JAVA_HOME" ] && [ -x "$JAVA_HOME/bin/java" ]; then JAVA="$JAVA_HOME/bin/java"; fi
+if ! command -v "$JAVA" >/dev/null 2>&1; then
+  echo "pub-kit needs Java 17 or newer and found none. Install a JDK, open a new terminal and run this again." >&2
+  exit 2
+fi
+exec "$JAVA" -jar "$(dirname "$0")/pub-kit.jar" "$@"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs pub-kit, the PUB app checker and packer. Needs Java 17 or newer.
+exec java -jar "$(dirname "$0")/pub-kit.jar" "$@"

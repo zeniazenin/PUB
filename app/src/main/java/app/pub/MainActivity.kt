@@ -135,10 +135,16 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
         ?.let { project -> { model.closeProject(); builder.beginEdit(project); destination = "builder"; revealChanges++ } }
     val openSettings = { settingsReturn = destination; destination = "settings" }
     // Saving an open preview: the saved app replaces the preview and the builder moves on to editing it.
+    // An imported app was not built here: the builder's draft and conversation stay as they are, and only a builder
+    // already pointed at the replaced app is moved to its new code.
     val saveOpenPreview = {
+        val imported = model.previewPackage != null
         model.savePreview { historyId, saved ->
-            builder.markSaved(historyId, saved.id, saved.bundle.name)
-            builder.beginEdit(saved)
+            if (imported) { if (builder.editingProject?.id == saved.id) builder.beginEdit(saved) }
+            else {
+                builder.markSaved(historyId, saved.id, saved.bundle.name)
+                builder.beginEdit(saved)
+            }
         }
     }
     // Publish (the builder's last step) goes through the same save as a preview: it opens the draft, saves it once it
@@ -191,6 +197,25 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
             }
         } catch (_: ActivityNotFoundException) { model.filePickerResult(null, failed = true) }
     }
+    // App packages. Import reads one document the user picks; export and the guide write one document the user creates.
+    var importOpen by rememberSaveable { mutableStateOf(false) }
+    var exportTarget by remember { mutableStateOf<SavedProject?>(null) }
+    var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+    var guideAsk by remember { mutableStateOf(false) }
+    val importFile = rememberLauncherForActivityResult(FilePickerContracts.OpenFile()) { uri -> uri?.let(model::importPackageFile) }
+    val exportFile = rememberLauncherForActivityResult(FilePickerContracts.CreateFile()) { uri ->
+        val id = exportId; exportId = null
+        if (uri != null && id != null) runCatching { model.exportPackage(id, uri) }
+    }
+    val guideFile = rememberLauncherForActivityResult(FilePickerContracts.CreateFile()) { uri -> uri?.let(model::saveAuthoringGuide) }
+    val noPicker = { model.packageNotice = "This phone has no file picker available." }
+    val openImport = { model.clearPackageError(); importOpen = true }
+    LaunchedEffect(model.packageImport) { if (model.packageImport != null) importOpen = false }
+    // A same-named app is replaced only while the builder is not working on it; its draft would otherwise go stale.
+    val canReplace: (SavedProject) -> Boolean = { project ->
+        builder.busy == null && !builder.buildInProgress &&
+            (builder.editingProject?.id != project.id || (!builder.hasBuildResult && !builder.lastTurnReplied))
+    }
     PubTheme(style, dark) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().fillMaxSize()) {
@@ -239,14 +264,16 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
                                 // Not while a build runs, the builder is busy, or this app has an unsaved edit draft (its save would then be stale).
                                 onRedesignIcon = { project: SavedProject -> iconSaveError = null; iconTarget = project }
                                     .takeIf { !builder.buildInProgress && builder.busy == null },
-                                canRedesignIcon = { !(builder.hasBuildResult && builder.editingProject?.id == it.id) }) { builder.beginCreate(); destination = "builder" }
+                                canRedesignIcon = { !(builder.hasBuildResult && builder.editingProject?.id == it.id) },
+                                onImport = openImport, onExport = { exportTarget = it }) { builder.beginCreate(); destination = "builder" }
                             "builder" -> BuilderScreen(builder, model, openSettings, { historyReturn = "builder"; historyProject = builder.editingProject?.id; historySession=builder.historySessionId; builder.refreshHistory(); destination = "history" }, onGenerate=requestBuild,
                                 revealChanges = revealChanges, onChangesRevealed = { revealChanges = 0 }, onPublish = publish) { model.previewProject(it, builder.editingProject, builder.draftHistoryId) }
                             "history" -> PromptHistoryScreen(builder, historyProject, historySession)
                             "inventory" -> HardwareInventoryScreen()
                             "style" -> StyleGuideScreen(model)
                             "help" -> HelpScreen(model)
-                            "settings" -> SettingsScreen(model, builder, openAndroidSettings, { destination = "help" }, { model.previewProject(HardwareDemo.bundle()) }, { destination = "inventory" }, { destination = "style" }) { deleteTarget = it }
+                            "settings" -> SettingsScreen(model, builder, openAndroidSettings, { destination = "help" }, { model.previewProject(HardwareDemo.bundle()) }, { destination = "inventory" }, { destination = "style" },
+                                onImport = openImport, onSaveGuide = { guideAsk = true }) { deleteTarget = it }
                         }
                     }
                 }
@@ -282,6 +309,23 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
                 dismissButton = { PubTextButton(onClick = model::deny) { Text("Not now") } }
             )
             reportTarget?.let { ReportDialog(it) { reportTarget = null } }
+            if (importOpen && model.packageImport == null) ImportAppDialog(model,
+                onChooseFile = { try { importFile.launch(app.pub.projects.AppPackages.OPEN_TYPES) } catch (_: ActivityNotFoundException) { importOpen = false; noPicker() } },
+                onDismiss = { importOpen = false })
+            model.packageImport?.let { ImportReviewDialog(model, it, canReplace) }
+            exportTarget?.let { project -> ExportAppDialog(project, onDismiss = { exportTarget = null }, onExport = {
+                exportTarget = null; exportId = project.id
+                try { exportFile.launch(app.pub.core.AppPackage.MIME to app.pub.core.AppPackage.fileName(project.bundle.name)) }
+                catch (_: ActivityNotFoundException) { exportId = null; noPicker() }
+            }) }
+            if (guideAsk) SaveGuideDialog(onDismiss = { guideAsk = false }, onSave = {
+                guideAsk = false
+                try { guideFile.launch(app.pub.builder.AuthoringGuide.MIME to app.pub.builder.AuthoringGuide.FILE_NAME) } catch (_: ActivityNotFoundException) { noPicker() }
+            })
+            model.packageNotice?.let { notice -> AlertDialog(
+                onDismissRequest = { model.packageNotice = null }, text = { Text(notice, modifier = Modifier.testTag("package-notice")) },
+                confirmButton = { PubTextButton(onClick = { model.packageNotice = null }) { Text("OK") } }
+            ) }
             iconTarget?.let { project -> IconRedesignDialog(project, builder, iconSaving, iconSaveError,
                 onUse = { proposal ->
                     iconSaving = true; iconSaveError = null

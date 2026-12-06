@@ -14,7 +14,7 @@ The application shell and all permission controls are native. Generated scripts 
 
 The initial plan proposed QuickJS. Rhino 1.7.15.1 provides a patched Java-compatible interpreter that can run on Android without a native toolchain. It permits instruction observation and safe standard objects. Runtime replacement only changes the service engine implementation, not project capabilities or native rendering. The interpreter runs with optimization disabled. This choice does not turn Rhino itself into an OS sandbox; `isolatedProcess` supplies that boundary.
 
-The isolated process has a watchdog for long-running built-ins and failure containment. There is not yet a hard heap allocation quota or formal security review. Version 0.2 supports generated projects through the same bounded runtime and a validated package contract. Arbitrary external imports are not supported; a hard memory quota and formal security review remain future work.
+The isolated process has a watchdog for long-running built-ins and failure containment. There is not yet a hard heap allocation quota or formal security review. Version 0.2 supports generated projects through the same bounded runtime and a validated package contract. The only way in for code PUB did not generate is an app package the user imports (`docs/app-packages.md`): it passes the same package validation, runs in the same isolated runtime and asks for each capability like a generated app. Modules, libraries and other external code are not supported; a hard memory quota and formal security review remain future work.
 
 ## Audio
 

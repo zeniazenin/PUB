@@ -1,6 +1,6 @@
 # PUB privacy policy
 
-Last updated: November 15, 2026
+Last updated: December 6, 2026
 
 PUB (Personal Utility Builder) is an Android app published by LTTL LLC ("we", "us"). This policy explains what information PUB handles, where it goes, and the choices you have.
 
@@ -58,6 +58,14 @@ PUB turns off Android cloud backup and device-to-device transfer for its data.
 - **Files.** Apps can use files elsewhere on your phone only after you pick them in Android's file picker. PUB has no permission to browse your storage.
 
 Generated apps run in an isolated Android process with no internet access.
+
+## Files you export and import
+
+Nothing in this section is sent anywhere by PUB: it writes or reads one file that you choose, and what happens to the file afterwards is up to you.
+
+- **Exporting an app** writes its code, graphics, icon and behavior checks to a file you place with Android's file picker. The file does not contain anything you entered or saved in the app, its files or photos, its permissions, or what you asked PUB while building it.
+- **Importing an app** reads one file you pick, or the clipboard when you tap Paste from clipboard. An imported app runs under the same limits as an app PUB built, and your access rules in Settings apply to it: unless you changed them, PUB asks before an app uses the microphone, camera, location, files or other hardware.
+- **The authoring guide** (Settings, Build on a computer) is a text file for an assistant on your computer. It contains PUB's app-building instructions and a description of your phone: maker, model, Android version, processor type and memory size, screen size, text size, language, style guide colours, the hardware Android reports, and which kinds of access you have blocked or allowed for all apps. It has no account, location, files, photos or app data. If you give the file to an AI service, that service's own policy applies.
 
 ## Content reports
 

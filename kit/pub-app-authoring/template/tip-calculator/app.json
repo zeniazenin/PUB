@@ -1,0 +1,8 @@
+{
+  "name": "Tip Calculator",
+  "description": "Offline tip calculator showing the tip, total bill, and per-person total. Validates bill amount, tip percentage, and whole-number party size. Saves inputs locally. Amounts use dollars; rounded per-person shares may not add up exactly to the total.",
+  "capabilities": [
+    "storage.project"
+  ],
+  "request": "A tip calculator: I enter the bill, the tip percent and how many people, and it shows the tip, the total and what each person pays. Remember what I entered."
+}

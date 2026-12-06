@@ -20,7 +20,7 @@ import app.pub.projects.SavedProject
 
 /**
  * Settings as grouped sections of list rows, in the order people need them: the ChatGPT account and the model for
- * building, the style guide, access rules, saved apps, then help and tools.
+ * building, the style guide, access rules, saved apps, building on a computer, then help and tools.
  */
 @Composable
 fun SettingsScreen(
@@ -31,6 +31,8 @@ fun SettingsScreen(
     onHardwareCheck: () -> Unit,
     onInventory: () -> Unit,
     onStyle: () -> Unit,
+    onImport: (() -> Unit)? = null,
+    onSaveGuide: (() -> Unit)? = null,
     onDelete: (SavedProject) -> Unit
 ) {
     val context = LocalContext.current
@@ -116,6 +118,16 @@ fun SettingsScreen(
                     HorizontalDivider(color = colors.outlineVariant)
                 }
             }
+        }
+
+        if (onImport != null && onSaveGuide != null) PubSection("Computer", "Build on a computer") {
+            Text("Write apps with any assistant on a computer, then import them here. The authoring guide tells the assistant what a PUB app can do and describes this phone.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            HorizontalDivider(color = colors.outlineVariant)
+            PubListRow("Save authoring guide", "One text file to give your assistant", Modifier.testTag("save-authoring-guide"), enabled = !host.packageBusy) { onSaveGuide() }
+            HorizontalDivider(color = colors.outlineVariant)
+            PubListRow("Import an app", "From a .pubapp file or copied app text", Modifier.testTag("import-package"), enabled = !host.packageBusy) { onImport() }
+            HorizontalDivider(color = colors.outlineVariant)
         }
 
         PubSection("About", "Help and tools") {

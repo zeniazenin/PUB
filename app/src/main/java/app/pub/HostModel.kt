@@ -23,6 +23,12 @@ import app.pub.core.PhoneFilesContract
 import app.pub.core.UiPacket
 import app.pub.core.SoundReading
 import app.pub.core.ProjectBundle
+import app.pub.core.AppPackage
+import app.pub.core.AppSpec
+import app.pub.core.ChecksReport
+import android.net.Uri
+import kotlinx.coroutines.Job
+import app.pub.projects.AppPackages
 import app.pub.projects.AppFiles
 import app.pub.projects.AppSpecStore
 import app.pub.projects.ProjectStore
@@ -82,6 +88,119 @@ class HostModel(application: Application) : AndroidViewModel(application) {
             } }
             result.onSuccess { (saved, library) -> projectsEpoch++; projects = library; onDone(saved, null) }
                 .onFailure { onDone(null, (it as? IllegalStateException)?.message ?: "Could not save the icon.") }
+        }
+    }
+    // App packages: importing an app from a file or the clipboard, exporting a saved app, and the authoring guide.
+    /**
+     * A package the user chose to import, shown for review before anything runs on screen. [replaceable] is the one
+     * saved app with the same name, if there is exactly one; replacing it keeps its data, files, photos and access.
+     */
+    class PackageImport(val pkg: AppPackage, val replaceable: SavedProject?)
+    var packageImport by mutableStateOf<PackageImport?>(null); private set
+    /** The imported package's behavior checks: running while [packageChecking], then the result (null when it has none). */
+    var packageChecks by mutableStateOf<ChecksReport?>(null); private set
+    var packageChecking by mutableStateOf(false); private set
+    /** True while a package file is being read, an app exported or the guide written. */
+    var packageBusy by mutableStateOf(false); private set
+    /** Why the last import could not be read, for the import dialog. */
+    var packageError by mutableStateOf<String?>(null); private set
+    /** The outcome of an export or of saving the guide, shown once. */
+    var packageNotice by mutableStateOf<String?>(null)
+    /** The package behind the open preview when it came from an import rather than the builder. */
+    var previewPackage: AppPackage? = null; private set
+    private var packageJob: Job? = null
+    fun importPackageFile(uri: Uri) = importPackage { AppPackages.read(context, uri) }
+    fun importPackageText(text: String?) {
+        if (text.isNullOrBlank()) { if (!packageBusy) packageError = "The clipboard has no text. Copy the app's text first." }
+        else importPackage { text }
+    }
+    /**
+     * Reads and validates a package off the main thread, then runs its behavior checks in the isolated runtime with no
+     * permissions, hardware or saved data, exactly as a build's checks run. Nothing is saved and no screen of the app is
+     * shown until the user chooses to try it.
+     */
+    private fun importPackage(text: () -> String) {
+        if (packageBusy) return
+        packageJob?.cancel(); packageImport = null; packageChecks = null; packageChecking = false
+        packageBusy = true; packageError = null
+        packageJob = viewModelScope.launch {
+            val read = runCatching { withContext(Dispatchers.IO) {
+                val pkg = AppPackage.parse(text())
+                val sameName = store.list().filter { it.bundle.name.trim().equals(pkg.app.name.trim(), ignoreCase = true) }
+                PackageImport(pkg, sameName.singleOrNull()) to JsonParser.parseString(generationContext()).asJsonObject
+            } }
+            packageBusy = false
+            val (review, device) = read.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                packageError = (it as? IllegalArgumentException)?.message ?: "That file could not be read."
+                return@launch
+            }
+            packageImport = review
+            if (review.pkg.tests.isEmpty) return@launch
+            packageChecking = true
+            try { packageChecks = app.pub.builder.BehaviorChecks.run(context, review.pkg.app, review.pkg.tests, device) }
+            catch (error: kotlinx.coroutines.CancellationException) { throw error }
+            catch (_: Exception) { packageChecks = null }
+            finally { packageChecking = false }
+        }
+    }
+    fun clearPackageError() { packageError = null }
+    fun dismissPackageImport() { packageJob?.cancel(); packageJob = null; packageImport = null; packageChecks = null; packageChecking = false }
+    /**
+     * Opens the reviewed package as a preview. With [replace] it is an edit preview of the same-named saved app, which
+     * keeps that app's data, files, photos and access, and its launcher icon when the package has none.
+     */
+    fun previewPackageImport(replace: Boolean) {
+        val review = packageImport ?: return
+        val target = if (replace) review.replaceable?.let { wanted -> projects.find { it.id == wanted.id } } else null
+        if (replace && target == null) { dismissPackageImport(); packageNotice = "That app is no longer on this phone."; return }
+        val pkg = if (target != null) review.pkg.keepingIconOf(target.bundle) else review.pkg
+        dismissPackageImport()
+        runCatching { previewProject(pkg.app, target); previewPackage = pkg }.onFailure { packageNotice = "This app could not be opened." }
+    }
+    /**
+     * What the builder needs to change an imported app later: its behavior checks and what it was asked to be. A
+     * replaced app keeps its original request; its research and UI plan described the old code and are dropped.
+     */
+    private fun saveImportedSpec(id: String, pkg: AppPackage, replaced: Boolean) {
+        val now = System.currentTimeMillis()
+        val tests = pkg.tests.takeUnless { it.isEmpty }
+        val stored = if (replaced) try { specs.read(id) } catch (_: app.pub.projects.AppSpecStoreException) { null } else null
+        if (stored == null && tests == null && pkg.request == null) { if (replaced) specs.delete(id); return }
+        val request = pkg.request ?: "${pkg.app.name}: ${pkg.app.description}".take(AppSpec.MAX_REQUEST)
+        specs.write(id, stored?.withBuild(null, tests, null, now) ?: AppSpec.of(request, null, tests, now))
+    }
+    /**
+     * Writes the saved app [id] to the document the user created: its code, graphics, icon and behavior checks. Never
+     * its saved data, files, photos, access rules, research or the conversation it was built in.
+     */
+    fun exportPackage(id: String, uri: Uri) {
+        requireProjectId(id)
+        if (packageBusy) return
+        packageBusy = true
+        viewModelScope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) {
+                val project = try { editableProject(id) } catch (_: Exception) { throw IllegalArgumentException("That app is no longer on this phone.") }
+                val tests = try { specs.read(id)?.tests } catch (_: app.pub.projects.AppSpecStoreException) { null }
+                val text = try { AppPackage.of(project.bundle, tests, null, "PUB ${BuildConfig.VERSION_NAME}").toJson() }
+                    catch (error: IllegalArgumentException) { runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }; throw error }
+                AppPackages.write(context, uri, text)
+                project.bundle.name
+            } }
+            packageBusy = false
+            packageNotice = result.fold({ "Exported $it. The file holds the app, not your data." },
+                { (it as? IllegalArgumentException)?.message ?: "The app could not be exported." })
+        }
+    }
+    /** Writes the authoring guide, with this phone's context, to the document the user created. */
+    fun saveAuthoringGuide(uri: Uri) {
+        if (packageBusy) return
+        packageBusy = true
+        viewModelScope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { AppPackages.write(context, uri, app.pub.builder.AuthoringGuide.markdown(generationContext())) } }
+            packageBusy = false
+            packageNotice = result.fold({ "Saved the authoring guide. Give that file to the assistant you build with." },
+                { (it as? IllegalArgumentException)?.message ?: "The guide could not be saved." })
         }
     }
     var projectOpen by mutableStateOf(false)
@@ -289,7 +408,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
         projectOpen = false
         selectedBundle = null
         projectId = ""; projectName = ""; projectDescription = ""
-        preview = false; previewData = JsonObject(); previewEditTarget = null; previewHistoryId = null
+        preview = false; previewData = JsonObject(); previewEditTarget = null; previewHistoryId = null; previewPackage = null
         hardwareIntent = false
         pendingAndroidProjectId = null
         askPermission = false; askAndroidPermission = false
@@ -325,6 +444,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
         if (!preview || ui == null || failure != null || savingPreview) return
         val bundle = selectedBundle ?: return
         val target = previewEditTarget; val previewId = projectId; val historyId = previewHistoryId
+        val imported = previewPackage
         val data = previewData.toString()
         savingPreview = true
         viewModelScope.launch {
@@ -348,6 +468,8 @@ class HostModel(application: Application) : AndroidViewModel(application) {
                     }
                     created
                 }
+                // An imported app's checks and request, for later edits; the app is saved either way.
+                if (imported != null) runCatching { saveImportedSpec(saved.id, imported, replaced = target != null) }
                 saved to listLibrary()
             } }
             savingPreview = false

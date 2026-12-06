@@ -1,0 +1,54 @@
+[
+  {
+    "name": "Starts with 100 at 20% for 2 people",
+    "steps": [],
+    "expect": ["Tip: $20.00", "Total: $120.00", "$60.00 per person"],
+    "expectAbsent": ["NaN", "Check your inputs"]
+  },
+  {
+    "name": "80 at 15% for 4 people",
+    "steps": [
+      {"type": "input", "action": "bill", "value": "80"},
+      {"type": "input", "action": "tip", "value": "15"},
+      {"type": "input", "action": "people", "value": "4"}
+    ],
+    "expect": ["Tip: $12.00", "Total: $92.00", "$23.00 per person"],
+    "expectAbsent": ["NaN"]
+  },
+  {
+    "name": "An empty bill asks for a number",
+    "steps": [{"type": "input", "action": "bill", "value": ""}],
+    "expect": ["Check your inputs", "Bill: enter a number from 0 to 1,000,000,000.", "Results appear when all inputs are valid."],
+    "expectAbsent": ["NaN", "Total:"]
+  },
+  {
+    "name": "Letters are not a bill",
+    "steps": [{"type": "input", "action": "bill", "value": "abc"}],
+    "expect": ["Bill: enter a number from 0 to 1,000,000,000."],
+    "expectAbsent": ["NaN", "Infinity", "undefined", "per person"]
+  },
+  {
+    "name": "People must be a whole number",
+    "steps": [{"type": "input", "action": "people", "value": "2.5"}],
+    "expect": ["People: enter a whole number from 1 to 1,000,000."],
+    "expectAbsent": ["NaN", "per person"]
+  },
+  {
+    "name": "A share that does not divide evenly says so",
+    "steps": [
+      {"type": "input", "action": "tip", "value": "0"},
+      {"type": "input", "action": "people", "value": "3"}
+    ],
+    "expect": ["Total: $100.00", "$33.33 per person", "Per-person total is rounded"],
+    "expectAbsent": ["NaN"]
+  },
+  {
+    "name": "Reset restores the defaults",
+    "steps": [
+      {"type": "input", "action": "bill", "value": "55"},
+      {"type": "action", "action": "reset"}
+    ],
+    "expect": ["Bill amount ($): 100", "Tip percent (%): 20", "People: 2", "Total: $120.00"],
+    "expectAbsent": ["55"]
+  }
+]

@@ -48,11 +48,12 @@ fun LauncherBrand(modifier: Modifier = Modifier) {
 
 /**
  * Your apps: a grid sized from the screen's width (about 88 dp per column, so four on a typical phone), with tiles and
- * glyphs proportional to their column, and New app pinned below.
+ * glyphs proportional to their column, and New app pinned below with Import beside it. An app's menu can export it.
  */
 @Composable
 fun LauncherScreen(host: HostModel, onEdit: (SavedProject) -> Unit, onDelete: (SavedProject) -> Unit, onReport: (SavedProject) -> Unit,
-                   onRedesignIcon: ((SavedProject) -> Unit)? = null, canRedesignIcon: (SavedProject) -> Boolean = { true }, onCreate: () -> Unit) {
+                   onRedesignIcon: ((SavedProject) -> Unit)? = null, canRedesignIcon: (SavedProject) -> Boolean = { true },
+                   onImport: (() -> Unit)? = null, onExport: ((SavedProject) -> Unit)? = null, onCreate: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val side = 20.dp
@@ -77,16 +78,17 @@ fun LauncherScreen(host: HostModel, onEdit: (SavedProject) -> Unit, onDelete: (S
                     LauncherTile(project.id, project.bundle.name, graphic = project.bundle.icon?.let { project.bundle.assets[it]?.asJsonObject }, tile = tile,
                         followsStyle = host.usesStyleGuide(project.id), onFollowStyle = { host.changeUsesStyleGuide(project.id, it) },
                         onEdit = { onEdit(project) }, onDelete = { onDelete(project) }, onReport = { onReport(project) },
-                        onRedesignIcon = onRedesignIcon?.takeIf { canRedesignIcon(project) }?.let { redesign -> { redesign(project) } }) { host.openProject(project) }
+                        onRedesignIcon = onRedesignIcon?.takeIf { canRedesignIcon(project) }?.let { redesign -> { redesign(project) } },
+                        onExport = onExport?.let { export -> { export(project) } }) { host.openProject(project) }
                 }
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        PubButton(
-            onClick = onCreate,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = 52.dp).testTag("create-app")
-        ) {
-            Icon(PubIcons.Plus, null, Modifier.size(18.dp)); Spacer(Modifier.width(10.dp)); Text("New app")
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            onImport?.let { PubOutlinedButton(onClick = it, modifier = Modifier.heightIn(min = 52.dp).testTag("import-app")) { Text("Import") } }
+            PubButton(onClick = onCreate, modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("create-app")) {
+                Icon(PubIcons.Plus, null, Modifier.size(18.dp)); Spacer(Modifier.width(10.dp)); Text("New app")
+            }
         }
     }
 }
@@ -94,12 +96,12 @@ fun LauncherScreen(host: HostModel, onEdit: (SavedProject) -> Unit, onDelete: (S
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LauncherTile(id: String, name: String, graphic: com.google.gson.JsonObject? = null, tile: Dp, followsStyle: Boolean, onFollowStyle: (Boolean) -> Unit,
-                         onEdit: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit, onRedesignIcon: (() -> Unit)?, onOpen: () -> Unit) {
+                         onEdit: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit, onRedesignIcon: (() -> Unit)?, onExport: (() -> Unit)?, onOpen: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
     Column(
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .combinedClickable(role = Role.Button, onClickLabel = "Open $name", onLongClickLabel = "Edit, style, delete or report $name", onLongClick = { menuOpen = true }, onClick = onOpen)
+            .combinedClickable(role = Role.Button, onClickLabel = "Open $name", onLongClickLabel = "Edit, export, style, delete or report $name", onLongClick = { menuOpen = true }, onClick = onOpen)
             .testTag("app-$id").padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -119,6 +121,9 @@ private fun LauncherTile(id: String, name: String, graphic: com.google.gson.Json
         DropdownMenuItem(text = { Text("Use style guide") }, trailingIcon = { if (followsStyle) Icon(PubIcons.Check, null, Modifier.size(18.dp)) },
             modifier = Modifier.testTag("style-app-menu-$id").semantics { stateDescription = if (followsStyle) "On" else "Off" },
             onClick = { menuOpen = false; onFollowStyle(!followsStyle) })
+        onExport?.let { export ->
+            DropdownMenuItem(text = { Text("Export app") }, modifier = Modifier.testTag("export-app-$id"), onClick = { menuOpen = false; export() })
+        }
         DropdownMenuItem(text = { Text("Delete app") }, modifier = Modifier.testTag("delete-app-$id"), onClick = { menuOpen = false; onDelete() })
         DropdownMenuItem(text = { Text("Report app") }, modifier = Modifier.testTag("report-app-$id"), onClick = { menuOpen = false; onReport() })
     }

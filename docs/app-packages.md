@@ -96,10 +96,28 @@ Three pieces, all generated from or built on the code the phone runs:
 
 The kit's README (`kit/pub-app-authoring/README.md`) is the user's walkthrough and the only copy of it: saving the
 guide, Java, where each harness looks for skills, what to ask, the chat route, getting the file onto the phone and
-what to do when something fails. It ships inside the zip. The zip is built locally by `:kit:authoringKit`
-(`kit/build/distributions/pub-app-authoring.zip`) and by the GitHub workflow on every push, as the run's
-`pub-app-authoring` artifact, which needs a GitHub sign-in, expires, and may arrive as a zip around the kit's zip;
-there is no release download yet.
+what to do when something fails. It ships inside the zip.
+
+Where the zip comes from:
+
+- **A release.** Pushing a version tag (`v` and the app's version, such as `v0.7.0`) makes the workflow's
+  `release` job publish the zip that the same run built and tested as a GitHub release named after the tag. The
+  newest one is always at https://github.com/zeniazenin/PUB/releases/latest/download/pub-app-authoring.zip, with
+  no sign-in. The job runs only for `v*` tags, is the only one with write access to the repository, and attaches
+  only the kit, never the APK. Running the job again for the same tag replaces the file and keeps the release's
+  title and notes. Until the first tag is pushed there is no release and the link answers "not found".
+  Tag the commit that is on `main`, so the release matches the code people read there:
+
+  ```powershell
+  git fetch origin
+  git tag v0.7.0 origin/main
+  git push origin v0.7.0
+  ```
+
+  A draft or pre-release is not what the `latest` link serves, so leave the release as the job makes it.
+- **A local build.** `.\tools\dev.ps1 :kit:authoringKit` writes `kit/build/distributions/pub-app-authoring.zip`.
+- **A workflow run.** Every push builds it as the run's `pub-app-authoring` artifact, which needs a GitHub
+  sign-in, expires, and may arrive as a zip around the kit's zip.
 
 The launchers (`tools/pub-kit`, `tools/pub-kit.cmd`) use `JAVA_HOME` when it is set, else `java` on the PATH, and
 exit with code 2 and one sentence when there is no Java, so an assistant falls back to writing the package by hand
@@ -142,6 +160,8 @@ Run on December 6, 2026, on a Samsung SM-S948U with Android 17:
   data from an earlier run, hardware). That app was not imported on a phone.
 - The skill folders for Codex, Gemini CLI, Antigravity and Cursor and the Claude apps' upload are taken from their
   documentation and were not tried.
+- The workflow's `release` job was added on December 7, 2026 and has not run: no version tag has been pushed. The
+  file was parsed as YAML; the job itself runs only on GitHub.
 
 Known and left as they are:
 

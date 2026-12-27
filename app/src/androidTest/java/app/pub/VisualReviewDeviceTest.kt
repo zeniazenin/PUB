@@ -122,7 +122,7 @@ class VisualReviewDeviceTest {
             out.toByteArray()
         }
         val request = requirements.readText() + "\nIn the JSON summary, quote the main heading exactly as it appears in the screenshot. If it cannot be read, say so."
-        val auth = ChatGptAuth(context)
+        val auth = ChatGptAuth.shared(context)
         assertNotNull("Connect ChatGPT before running the explicitly enabled live review", auth.accountLabel())
         auth.prepare()
         try {

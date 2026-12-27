@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  * Behavior checks the builder model writes next to a generated package (its top-level "tests" field). PUB runs
  * them itself, each in a fresh sandbox: init with the preview device context, empty settings, empty storage and
  * no hardware, then the steps as action/input events, then substring expectations over the visible UI text. File
- * requests are answered from {@link SimulatedFiles} (an empty private folder, nothing picked on the phone); every
+ * requests are answered from {@link SimulatedFiles} (an empty private folder, nothing picked on the phone) and requests
+ * to ChatGPT from {@link SimulatedAi} (fixed answers; nothing is sent); every
  * other effect is ignored. The model's suite is untrusted data parsed against a fixed, bounded schema; an
  * invalid suite is rejected as a whole and errors never echo it.
  */
@@ -166,6 +167,7 @@ public final class AppTestSuite {
     public static final class Run {
         private final TestCase test;
         private final SimulatedFiles files = new SimulatedFiles();
+        private final SimulatedAi ai = new SimulatedAi();
         private int sent;
         private boolean initialized;
         private List<String> lastVisible = List.of();
@@ -184,14 +186,16 @@ public final class AppTestSuite {
         }
 
         /**
-         * Handles the packet that answered the last event. Its file requests are answered from the run's
-         * {@link SimulatedFiles} first: while a reply waits, it is returned and the step waits for the packet that
+         * Handles the packet that answered the last event. Its file requests and AI requests are answered from the
+         * run's {@link SimulatedFiles} and {@link SimulatedAi} first: while a reply waits, it is returned and the step waits for the packet that
          * answers it. Then works like {@link #next(JsonObject)} on the settled screen.
          */
         public JsonObject next(UiPacket packet) {
             if (entry != null) throw new IllegalStateException("The check has already finished");
             files.accept(packet.effects);
+            ai.accept(packet.effects);
             JsonObject reply = files.next();
+            if (reply == null) reply = ai.next();
             if (reply != null) {
                 initialized = true;
                 lastVisible = visibleLines(packet.ui);
@@ -199,7 +203,7 @@ public final class AppTestSuite {
             }
             int before = sent;
             JsonObject event = next(packet.ui);
-            if (sent != before) files.beginStep();
+            if (sent != before) { files.beginStep(); ai.beginStep(); }
             return event;
         }
 

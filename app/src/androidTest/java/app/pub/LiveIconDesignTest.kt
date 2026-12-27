@@ -57,7 +57,7 @@ class LiveIconDesignTest {
 
     @Test fun designsMinimalIconsWithTheConnectedAccount() {
         assumeTrue("Live icon design runs only with -e pubLiveIcons true", InstrumentationRegistry.getArguments().getString("pubLiveIcons") == "true")
-        val auth = ChatGptAuth(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
+        val auth = ChatGptAuth.shared(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
         val preferred = context.getSharedPreferences("builder.preferences", Context.MODE_PRIVATE).getString("preferred_model", null)
         val model = ModelSelection.choose(auth.models().map { ModelSelection.Model(it.id, it.name) }, preferred)
         // -e pubLiveIconsOnly Bird designs only the ideas whose name starts with it, to retry a single icon without redoing the others.

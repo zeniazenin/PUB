@@ -28,7 +28,7 @@ class LiveAutomaticRepairTest {
     @Test fun actualModelRepairsVisibleMismatchThenChecksNewScreenshot() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("pubLiveAutoRepair")=="true")
         val app=compose.activity.application
-        val auth=ChatGptAuth(app);assertNotNull("Connect ChatGPT first",auth.accountLabel());auth.prepare()
+        val auth=ChatGptAuth.shared(app);assertNotNull("Connect ChatGPT first",auth.accountLabel());auth.prepare()
         val selected=ModelSelection.choose(auth.models().map {ModelSelection.Model(it.id,it.name)},null)
         val directory=File(app.cacheDir,"live-auto-repair-${UUID.randomUUID()}").apply {check(mkdir())}
         val context=object:ContextWrapper(app){override fun getFilesDir()=directory}

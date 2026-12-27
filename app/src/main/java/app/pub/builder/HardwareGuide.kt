@@ -4,7 +4,7 @@ package app.pub.builder
 object HardwareGuide {
     val CONTRACT = """
         Hardware access is optional and foreground-only. Declare only the capability groups your app uses:
-        camera, location, sensors, bluetooth, haptics, torch, audio, battery, infrared, nfc, usb, and files (documents the user picks on the phone; see the files guide).
+        camera, location, sensors, bluetooth, haptics, torch, audio, battery, infrared, nfc, usb, files (documents the user picks on the phone; see the files guide) and ai (requests to ChatGPT from the app's own code; it needs no tap and has its own rules: see the AI guide).
         Check device.hardware availability from the provided generation context. Missing hardware, denied permissions,
         cancellation, disconnects and Android settings must produce honest recoverable UI, never fabricated readings.
         Emit {type:'hardware.request',id:'short_unique_request_id',capability:'group',operation:'operation',args:{...}}.
@@ -15,12 +15,12 @@ object HardwareGuide {
         Responses: {type:'hardware',id,capability,event,data}. Stream events reuse the initiating id.
         Handle error/cancelled and {type:'hardwareStopped'} by clearing active indicators and providing a Start button.
         Closing the app, leaving PUB, or changing a hardware policy stops sessions. Request new access on return.
-        Photos and readings stay local unless the user explicitly puts them in an app description. No network APIs are exposed.
+        Photos and readings stay local unless the user puts them in an app description or an app with the ai capability sends them with a request. No network APIs are exposed.
 
         camera: list {} returns public camera/lens routes and supported settings metadata (possibly compacted); capture {} opens native preview with user-selected logical/physical lens and supported resolution, JPEG quality, zoom, flash, exposure, focus and white-balance controls. Android may reject lens/resolution combinations. Do not promise manufacturer-only modes. Scripts cannot silently choose capture settings.
         photo event data {asset:'UUID.jpg',width,height,lensFacing,jpegQuality}; retain asset in storage.project to reopen it later, or with storage.files list the photos folder to find every photo again (private files guide).
         Display {type:'image',asset:asset,description:'photo description <=200 chars'}. Only this app's captured JPEG assets can be shown. Maximum4 image nodes per screen.
-        No arbitrary paths, URLs, camera stream frames, video, OCR or visual AI are supported. Photos preserve captured pixel resolution; native quality choices70/85/95/100 control JPEG compression (default95, remembered). Quota20 photos/1GiB per app,256MiB per photo. Display previews are sampled; originals are not. Respect exact dimensions returned by capture; do not promise sensor maximums hidden by Android.
+        No arbitrary paths, URLs, camera stream frames, video or barcode scanning are supported; reading or identifying what is in a photo is possible only with AI (capability ai). Photos preserve captured pixel resolution; native quality choices70/85/95/100 control JPEG compression (default95, remembered). Quota20 photos/1GiB per app,256MiB per photo. Display previews are sampled; originals are not. Respect exact dimensions returned by capture; do not promise sensor maximums hidden by Android.
 
         sensors: list {}; start {sensor,rateHz?:1..10,durationMs?:1000..600000}; stop {sensor?:name}.
         sensor names: accelerometer, gyroscope, magnetic_field, gravity, linear_acceleration, rotation_vector,

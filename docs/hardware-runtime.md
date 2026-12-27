@@ -29,6 +29,7 @@ Settings → Hardware check is a local diagnostic app using the ordinary sandbox
 | nfc | Native foreground read-only NDEF reader | Max16 records/4096 bytes,30s; no tag writes, emulation or payment data |
 | usb | Host device picker + Android grant, interface claim, bulk read/write | Known device protocol; max4096 bytes,2s timeout; no control transfers, filesystem mounting or generic drivers |
 | files | System file picker (open, open several, folder, Save as), then stat/list/read/write/mkdir/delete/rename on what was picked, import/export with the app's private folder | Only what the user picks, by opaque handle; no storage permissions or browsing; 32 per app, kept for saved apps, session-only in previews; see files.md |
+| ai | `ask` (text, a conversation, one app photo; text or typed answers), `cancel` | The user's ChatGPT plan; called by the app's code without a tap, 3 open at once, 10 between taps, daily limit per app; no default that allows it for every app; see ai-in-apps.md |
 
 Audio and Bluetooth-data are separate. For Galaxy Buds Pro, pair/connect in Android settings and use Hardware check → Headphones & microphone → Choose audio device. Wait for audio.route before microphone start. Headset call-mode capture has different quality/bandwidth from the built-in microphone. The selected communication route is reactivated before microphone use after idle; capture verifies the actual input and rejects unexpected fallback to the phone. Disconnect requires explicit reselection.
 

@@ -180,7 +180,7 @@ public final class AgentDecision {
         Map<String, String> chosen = new TreeMap<>();
         if (value == null || !value.isJsonObject()) return chosen;
         for (ModelRouting.Role role : ModelRouting.Role.values()) {
-            if (role == ModelRouting.Role.LEAD) continue;
+            if (role == ModelRouting.Role.LEAD || role == ModelRouting.Role.APPS) continue;
             JsonElement id = value.getAsJsonObject().get(role.id);
             if (id != null && id.isJsonPrimitive() && !id.getAsString().isBlank() && id.getAsString().length() <= 200) chosen.put(role.id, id.getAsString());
         }

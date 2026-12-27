@@ -47,7 +47,7 @@ class LiveAgentHarnessTest {
     /** Lasting preferences said in passing are kept; details of the one app are not. Lead agent turns only, no build. */
     @Test fun lastingPreferencesAreKeptAndDetailsOfOneAppAreNot() {
         assumeTrue("Live harness runs only with -e pubLiveHarness true", InstrumentationRegistry.getArguments().getString("pubLiveHarness") == "true")
-        val auth = ChatGptAuth(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
+        val auth = ChatGptAuth.shared(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
         val preferred = context.getSharedPreferences("builder.preferences", Context.MODE_PRIVATE).getString("preferred_model", null)
         val model = ModelSelection.choose(auth.models().map { ModelSelection.Model(it.id, it.name) }, preferred)
         val cases = listOf(
@@ -75,7 +75,7 @@ class LiveAgentHarnessTest {
 
     @Test fun theLeadAgentUsesItsToolsMemoryAndModels() {
         assumeTrue("Live harness runs only with -e pubLiveHarness true", InstrumentationRegistry.getArguments().getString("pubLiveHarness") == "true")
-        val auth = ChatGptAuth(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
+        val auth = ChatGptAuth.shared(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
         val models = auth.models()
         val preferred = context.getSharedPreferences("builder.preferences", Context.MODE_PRIVATE).getString("preferred_model", null)
         val model = ModelSelection.choose(models.map { ModelSelection.Model(it.id, it.name) }, preferred)

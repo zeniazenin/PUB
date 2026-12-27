@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
 import app.pub.core.StyleGuide
 import app.pub.core.PermissionPolicy.Rule
 import app.pub.hardware.*
+import app.pub.ai.AppAi
+import app.pub.core.AiContract
+import app.pub.core.AiUsage
 import app.pub.core.FilesContract
 import app.pub.core.HardwareContract
 import app.pub.core.PhoneFilesContract
@@ -52,7 +55,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
         private set
     private var projectsEpoch = 0L
     /** Rereads the library in the background; only the most recently requested result is published. */
-    private fun refreshProjects() {
+    internal fun refreshProjects() {
         val epoch = ++projectsEpoch
         viewModelScope.launch {
             val loaded = runCatching { withContext(Dispatchers.IO) { listLibrary() } }.getOrNull() ?: return@launch
@@ -264,6 +267,25 @@ class HostModel(application: Application) : AndroidViewModel(application) {
         if (projectId == id || previewEditTarget?.id == id) stopHardware()
         phoneFiles.later({ phoneFiles.store.forget(id) }) { fileGrantsRevision++ }
     }
+    // Requests app code makes to ChatGPT (capability ai), through the hardware broker. An edit preview counts for its saved app.
+    private val ai by lazy { AppAi(context) }
+    /** Whether the open app waits for an answer now, and why its last question failed (a code of docs/ai-in-apps.md). */
+    var aiAsking by mutableStateOf(false); private set
+    var aiFailure by mutableStateOf<String?>(null); private set
+    var aiRevision by mutableStateOf(0); private set
+    private fun aiApp() = if (!preview) projectId else previewEditTarget?.id ?: AiUsage.PREVIEW
+    /** True once the open app may ask in this session. */
+    val aiActive: Boolean get() { hardwareRevision; return AiContract.CAPABILITY in hardware?.activeCapabilities.orEmpty() }
+    val aiUsedByOpenApp: Int get() { aiRevision; return ai.used(aiApp()) }
+    fun aiUsedBy(id: String): Int { aiRevision; requireProjectId(id); return ai.used(id) }
+    var aiDailyLimit: Int
+        get() { aiRevision; return ai.limit }
+        set(value) { ai.limit = value; aiRevision++ }
+    fun cancelAi() { hardware?.cancelAi() }
+    /** The user's decision for the open app; a new one starts when an app opens or its AI access changes in Settings. */
+    private var aiConsent = app.pub.hardware.AiConsent()
+    /** Ends AI for the open app until the user taps something in it: its code would otherwise just ask again. */
+    fun stopAi() { aiConsent.refuse(); stopHardware() }
     private var hardware: HardwareBroker? = null
     var hardwarePrompt by mutableStateOf<HardwarePrompt?>(null); private set
     var hardwareAndroidRequest by mutableStateOf<Array<String>?>(null)
@@ -272,7 +294,8 @@ class HostModel(application: Application) : AndroidViewModel(application) {
     var nfcRequest by mutableStateOf<((JsonObject?) -> Unit)?>(null); private set
     var hardwareRevision by mutableStateOf(0); private set
     private var hardwareEpoch = 0L
-    val hardwareAccessEnabled: Boolean get() { hardwareRevision;return hardware?.activeCapabilities?.isNotEmpty()==true }
+    /** Devices or files in use; asking ChatGPT has its own indicator ([aiActive]). */
+    val hardwareAccessEnabled: Boolean get() { hardwareRevision;return hardware?.activeCapabilities.orEmpty().any { it != AiContract.CAPABILITY } }
     val cameraDirectory get() = media.directory(projectId)
     fun resolveImage(asset: String) = if(projectOpen) media.resolve(projectId, asset) ?: previewEditTarget?.let { media.resolve(it.id, asset) } else null
     fun hardwareConsent(allow: Boolean, always: Boolean = false) { hardware?.consent(allow,always) }
@@ -282,9 +305,9 @@ class HostModel(application: Application) : AndroidViewModel(application) {
     fun hardwareDefault(cap: String): Rule { hardwareRevision; return readHardwareRule("$cap.default",Rule.ASK) }
     fun hardwareRule(id: String,cap: String): Rule { hardwareRevision; requireProjectId(id);return readHardwareRule("$id.$cap",Rule.INHERIT) }
     private fun readHardwareRule(key: String,fallback: Rule) = runCatching {Rule.valueOf(permissionPrefs.getString(key,fallback.name)!!)}.getOrDefault(fallback)
-    fun changeHardwareBlock(cap: String,value: Boolean) { require(cap in HardwareContract.OPERATIONS);permissionPrefs.edit().putBoolean("$cap.blocked",value).apply();stopHardware();hardwareRevision++ }
-    fun changeHardwareDefault(cap: String,value: Rule) { require(cap in HardwareContract.OPERATIONS && value in setOf(Rule.ASK,Rule.ALLOW));permissionPrefs.edit().putString("$cap.default",value.name).apply();stopHardware();hardwareRevision++ }
-    fun changeHardwareRule(id: String,cap: String,value: Rule) { requireProjectId(id);require(cap in HardwareContract.OPERATIONS);permissionPrefs.edit().putString("$id.$cap",value.name).apply();stopHardware();hardwareRevision++ }
+    fun changeHardwareBlock(cap: String,value: Boolean) { require(cap in HardwareContract.OPERATIONS);permissionPrefs.edit().putBoolean("$cap.blocked",value).apply();aiConsent=app.pub.hardware.AiConsent();stopHardware();hardwareRevision++ }
+    fun changeHardwareDefault(cap: String,value: Rule) { require(cap in HardwareContract.OPERATIONS && cap != AiContract.CAPABILITY && value in setOf(Rule.ASK,Rule.ALLOW));permissionPrefs.edit().putString("$cap.default",value.name).apply();stopHardware();hardwareRevision++ }
+    fun changeHardwareRule(id: String,cap: String,value: Rule) { requireProjectId(id);require(cap in HardwareContract.OPERATIONS);permissionPrefs.edit().putString("$id.$cap",value.name).apply();aiConsent=app.pub.hardware.AiConsent();stopHardware();hardwareRevision++ }
     fun stopHardware() = endHardware(keepFilePicker = false)
     /**
      * Ends hardware sessions and invalidates their pending results. With [keepFilePicker], a system file picker that is
@@ -292,10 +315,10 @@ class HostModel(application: Application) : AndroidViewModel(application) {
      */
     private fun endHardware(keepFilePicker: Boolean) {
         if (!keepFilePicker || filePicker?.launched != true) filePicker = null
-        hardwareEpoch++;hardware?.close();hardware=null;hardwarePrompt=null;hardwareAndroidRequest=null;devicePicker=null;cameraRequest=null;nfcRequest=null;hardwareRevision++;broker.stop();runtime?.discard(HARDWARE_STREAM);runtime?.send(event("hardwareStopped"))
+        hardwareEpoch++;hardware?.close();hardware=null;aiAsking=false;aiFailure=null;hardwarePrompt=null;hardwareAndroidRequest=null;devicePicker=null;cameraRequest=null;nfcRequest=null;hardwareRevision++;broker.stop();runtime?.discard(HARDWARE_STREAM);runtime?.send(event("hardwareStopped"))
     }
     /** True while the only active access is to files on the phone (the host shows "Phone file access" instead of devices). */
-    val onlyFileAccessActive: Boolean get() { hardwareRevision; return hardware?.activeCapabilities == setOf(PhoneFilesContract.CAPABILITY) }
+    val onlyFileAccessActive: Boolean get() { hardwareRevision; return hardware?.activeCapabilities.orEmpty() - AiContract.CAPABILITY == setOf(PhoneFilesContract.CAPABILITY) }
     private fun hardwareBroker(): HardwareBroker {
         if(hardware?.isClosed==true) {hardware=null;hardwareEpoch++}
         return hardware ?: run {
@@ -311,7 +334,8 @@ class HostModel(application: Application) : AndroidViewModel(application) {
                 {packet,disposable->if(hardwareEpoch==epoch) { if(packet["event"]?.asString=="audio.routeLost") broker.stop("Audio route disconnected")
                     runtime?.send(packet,key=if(disposable) "$HARDWARE_STREAM${packet["id"].asString}:${packet["event"].asString}" else null) }},
                 {if(hardware?.isClosed==true) {broker.stop("Hardware access ended");runtime?.discard(HARDWARE_STREAM);runtime?.send(event("hardwareStopped"))};hardwareRevision++},
-                fileAccess).also {hardware=it}
+                fileAccess,
+                app.pub.hardware.AiAccess(ai,aiApp(),aiConsent,::resolveImage) { asking,failed -> if(hardwareEpoch==epoch) { aiAsking=asking;aiFailure=failed;aiRevision++ } }).also {hardware=it}
         }
     }
     var ui by mutableStateOf<JsonObject?>(null)
@@ -392,6 +416,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
     }
     fun closeProject() {
         stopHardware()
+        aiConsent = app.pub.hardware.AiConsent()
         stopFiles()
         if(preview && projectId.isNotBlank()) {
             media.delete(projectId)
@@ -488,6 +513,7 @@ class HostModel(application: Application) : AndroidViewModel(application) {
             // The app's stored research and checks go with it.
             specs.delete(project.id)
             media.delete(project.id)
+            ai.forget(project.id)
             // Queued after any request still running for it; startup cleanup removes the folder if this is cut short.
             files.later { files.delete(project.id) }
             // Its access to files on the phone ends (permissions no other app holds are released); the documents stay.

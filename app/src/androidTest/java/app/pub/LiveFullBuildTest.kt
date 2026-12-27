@@ -29,7 +29,7 @@ import java.util.UUID
  * reviewed draft: the lead agent in its harness, research, screen plan, build, behavior checks and visual review.
  * The builder's files are in a temporary folder and its model record is put back, so the user's apps, drafts, history,
  * memory and settings stay as they were. The phases, outcome and screenshots are saved to cache/live-build.
- * Runs only with -e pubLiveBuild true; uses plan usage.
+ * Runs only with -e pubLiveBuild true; uses plan usage. -e pubLiveMessage builds something else (underscores for spaces).
  */
 @RunWith(AndroidJUnit4::class)
 class LiveFullBuildTest {
@@ -53,7 +53,7 @@ class LiveFullBuildTest {
         val files = object : ContextWrapper(app) { override fun getFilesDir() = directory }
         val prefs = app.getSharedPreferences("builder.preferences", Context.MODE_PRIVATE)
         val record = prefs.getString("model_record", null)
-        val message = "Make a bill splitter. I enter the bill, choose a tip and how many people, and see what each person pays. By the way, I always pay in euros."
+        val message = InstrumentationRegistry.getArguments().getString("pubLiveMessage")?.replace('_', ' ') ?: "Make a bill splitter. I enter the bill, choose a tip and how many people, and see what each person pays. By the way, I always pay in euros."
         val phases = JsonArray(); val report = JsonObject().apply { addProperty("message", message); add("phases", phases) }
         lateinit var controller: BuilderController; var prior: BuilderController? = null
         main { controller = BuilderController(app, null, files, true); prior = BuilderControllers.replaceForTest(controller) }

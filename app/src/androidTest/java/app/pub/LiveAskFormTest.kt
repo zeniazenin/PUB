@@ -71,7 +71,7 @@ class LiveAskFormTest {
 
     @Test fun theLeadAgentWritesFormsWithTheConnectedAccount() {
         assumeTrue("Live ask forms run only with -e pubLiveAsk true", InstrumentationRegistry.getArguments().getString("pubLiveAsk") == "true")
-        val auth = ChatGptAuth(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
+        val auth = ChatGptAuth.shared(context); auth.prepare(); assertNotNull("Connect ChatGPT in PUB first", auth.accountLabel())
         val preferred = context.getSharedPreferences("builder.preferences", Context.MODE_PRIVATE).getString("preferred_model", null)
         val model = ModelSelection.choose(auth.models().map { ModelSelection.Model(it.id, it.name) }, preferred)
         val dir = File(context.cacheDir, "live-ask").apply { deleteRecursively(); mkdirs() }

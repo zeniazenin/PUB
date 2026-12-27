@@ -87,7 +87,7 @@ fun SettingsScreen(
                 ModelRouting.Role.entries.forEach { role -> RoleModelRow(builder, role, free) }
                 PubListRow("Refresh available models", null, enabled = free) { builder.refreshModels() }
                 HorizontalDivider(color = colors.outlineVariant)
-                PubListRow("Manage ChatGPT usage", "Building uses your ChatGPT plan") {
+                PubListRow("Manage ChatGPT usage", "Building, and apps that use AI, use your plan") {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://chatgpt.com/settings/usage".toUri())) }
                 }
                 if (builder.imageToolsUnavailable) Text("Native illustrations and icons are available. PNG generation is unavailable with this ChatGPT connection.",

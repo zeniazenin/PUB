@@ -29,7 +29,9 @@ object HardwareInventory {
         "sensors" to "Motion & environment sensors", "audio" to "Audio & headphones", "haptics" to "Vibration",
         "torch" to "Flashlight", "battery" to "Battery status", "nfc" to "NFC tags", "usb" to "USB devices", "infrared" to "Infrared transmitter",
         // Not hardware, but brokered and ruled the same way: documents the user picks in the system file picker.
-        "files" to "Files on this phone")
+        "files" to "Files on this phone",
+        // Requests the app's code makes to the user's ChatGPT account, sent by PUB.
+        "ai" to "AI (ChatGPT)")
     private val sensorTypes = linkedMapOf(
         "accelerometer" to Sensor.TYPE_ACCELEROMETER, "accelerometer_uncalibrated" to Sensor.TYPE_ACCELEROMETER_UNCALIBRATED,
         "gyroscope" to Sensor.TYPE_GYROSCOPE, "gyroscope_uncalibrated" to Sensor.TYPE_GYROSCOPE_UNCALIBRATED,

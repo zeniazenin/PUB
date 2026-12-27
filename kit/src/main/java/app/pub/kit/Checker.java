@@ -124,7 +124,7 @@ final class Checker {
             String type = effect.get("type").getAsString();
             if (type.equals("microphone.start")) cautions.add("init starts the microphone. PUB ignores that: listening must start from a button.");
             if (type.equals("hardware.request") && !PhoneFilesContract.CAPABILITY.equals(effect.get("capability").getAsString())) {
-                cautions.add("init sends a hardware request (" + effect.get("capability").getAsString() + "). Hardware access must start from a button the user taps.");
+                if (!"ai".equals(effect.get("capability").getAsString())) cautions.add("init sends a hardware request (" + effect.get("capability").getAsString() + "). Hardware access must start from a button the user taps.");
             }
         }
         return packet;
@@ -194,6 +194,7 @@ final class Checker {
             "{\"type\":\"status\",\"listening\":false,\"message\":\"Microphone off\"}",
             "{\"type\":\"files\",\"id\":\"unknown-request\",\"operation\":\"read\",\"ok\":false,\"code\":\"not_found\",\"message\":\"Not found\"}",
             "{\"type\":\"hardware\",\"id\":\"unknown-request\",\"capability\":\"camera\",\"event\":\"error\",\"data\":{\"code\":\"cancelled\",\"message\":\"Cancelled\"}}",
+            "{\"type\":\"hardware\",\"id\":\"unknown-request\",\"capability\":\"ai\",\"event\":\"error\",\"data\":{\"code\":\"offline\",\"message\":\"Could not reach ChatGPT\"}}",
             "{\"type\":\"action\",\"action\":\"an-action-this-app-does-not-have\"}",
             "{\"type\":\"input\",\"action\":\"a-field-this-app-does-not-have\",\"value\":\"x\"}",
             "{\"type\":\"an-event-a-later-pub-might-send\"}",

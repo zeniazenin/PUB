@@ -67,7 +67,7 @@ code and are dropped. The builder's own draft and conversation are not touched b
 
 An imported app is as untrusted as a generated one and gets no more: the same package validation, the same isolated
 runtime and the same access rules (`PermissionPolicy`). With the default rule PUB asks the first time the app wants a
-capability; a user who set a kind of access to "allow" for all apps is not asked, and a replaced app keeps the rules of
+capability, AI included; a user who set a kind of access to "allow" for all apps is not asked (AI has no such setting), and a replaced app keeps the rules of
 the app it replaces, which the review dialog says. What import does not have is the builder's research,
 visual review and automatic repair, which is why the review dialog reports the checks and asks the user to test it.
 
@@ -76,7 +76,7 @@ visual review and automatic repair, which is why the review dialog reports the c
 Three pieces, all generated from or built on the code the phone runs:
 
 - **The authoring guide** (`app/builder/AuthoringGuide`). One Markdown document assembled from the builder's own
-  prompt constants (`BuildEnvironment`, `Generator.CONTRACT`, the UI, hardware, file and graphics guides,
+  prompt constants (`BuildEnvironment`, `Generator.CONTRACT`, the UI, hardware, AI, file and graphics guides,
   `IconDesigner.CONTRACT`), the measured JavaScript support table (`core/JsSupport`), the limits, the package format
   and a section on what differs outside PUB (no research or UI plan, no `report`, no automatic repair, the icon and
   picture pixels are the author's job). Settings, Build on a computer, **Save authoring guide** writes it with this

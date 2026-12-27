@@ -106,11 +106,12 @@ The agent reads the guide, copies the template, writes the app with its behavior
 `pub-kit check` until there are no errors, and runs `pub-kit pack`. You get a folder with the app's files and, beside
 it, the package named after the app: `water-tracker.pubapp` for an app called Water Tracker.
 
-The checker cannot change the date, bring back data saved in an earlier run or use hardware. For an app that depends
+The checker cannot change the date, bring back data saved in an earlier run or use hardware, and it answers AI requests with fixed sample results. For an app that depends
 on those, such as a daily total that starts again at midnight, try exactly that on the phone.
 
 It helps to say what the first screen should show and what the app should remember. PUB apps have no network, timers,
-notifications or background work; ask the agent what PUB cannot do if you are unsure, and expect it to tell you when
+notifications or background work, but their code can use AI (the phone owner's ChatGPT, through PUB) to understand text or
+a photo; ask the agent what PUB cannot do if you are unsure, and expect it to tell you when
 part of a request is impossible. If the skill is not used, name it: "Use the pub-app-authoring skill."
 
 ## 5. Or use a chat
@@ -138,7 +139,7 @@ document; pick the file by its name.
 PUB validates the package, runs its behavior checks and shows what the app will ask to use. **Try it** opens a
 preview; nothing is saved until you tap **Save locally**. An imported app can do only what any PUB app can, and your
 access rules in PUB's Settings apply to it: unless you changed them, PUB asks before an app uses the microphone,
-camera, location, files or other hardware. If you already have exactly one app with the same name, you can replace it
+camera, location, files, other hardware or AI. If you already have exactly one app with the same name, you can replace it
 and keep its data.
 
 ## Change an app you already have
@@ -188,5 +189,13 @@ how the screen looks; try those in PUB's preview.
 | `SKILL.md` | The steps, in the Agent Skills format that Claude, Codex, Gemini CLI, Cursor and Antigravity load |
 | `AGENTS.md` | A pointer to the same steps for tools that read `AGENTS.md` |
 | `reference/pub-app-guide.md` | The authoring guide: what an app can do, every contract and limit, and a typical phone |
+| `LICENSE`, `licenses/` | The kit's license and the notices for the libraries inside `pub-kit.jar` |
 | `template/tip-calculator/` | A complete small app to copy: source, behavior checks and icon |
 | `tools/pub-kit`, `tools/pub-kit.cmd`, `tools/pub-kit.jar` | The checker and packer |
+
+## License
+
+The kit is part of PUB and is released by LTTL LLC under the BSD Zero Clause License (0BSD, in `LICENSE`): use, change and share it
+freely, without conditions on the apps you make with it. `pub-kit.jar` contains the Rhino JavaScript engine (Mozilla Public License
+2.0) and Gson and Error Prone annotations (Apache License 2.0), which keep their own licenses; see
+`licenses/THIRD-PARTY-NOTICES.md`. Keep these files with the kit when you share it.

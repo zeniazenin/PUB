@@ -69,6 +69,7 @@ PUB stores the following privately on your phone:
 - prompt history and build drafts
 - what PUB remembers about you: short notes, made only from things you said in the builder, such as your preferred units. They are sent to OpenAI with your messages in the builder. You can read and delete them, or turn memory off, in **Settings → What PUB remembers**
 - how often each ChatGPT model worked and how long it took
+- the number of AI requests each app made today
 - your settings and permission rules
 - your ChatGPT sign-in tokens, encrypted with a key held in Android Keystore, and the account email shown in Settings
 
@@ -79,7 +80,7 @@ PUB turns off Android cloud backup and device-to-device transfer for its data.
 - **Dictation.** Speak your idea, and dictation inside apps, use your phone's speech service, which may process audio online under its own provider's policy. PUB receives only the recognised text.
 - **Files.** Apps can use files elsewhere on your phone only after you pick them in Android's file picker. PUB has no permission to browse your storage.
 
-Generated apps run in an isolated Android process with no internet access.
+Generated apps run in an isolated Android process with no internet access. AI requests are sent by PUB, as described above.
 
 ## Files you export and import
 

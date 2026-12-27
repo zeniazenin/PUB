@@ -134,6 +134,10 @@ fun HelpScreen(host: HostModel) {
         HelpSection("Current limits",
             "Generated apps cannot use general internet requests, Wi-Fi controls, files you have not picked for them, notifications, scheduled tasks, background services, raw health data or biometrics. Camera and accessory support is limited to the features described above; hardware presence does not guarantee protocol support.",
             "Generated apps use PUB’s supported controls and capabilities. Test their behavior, calculations and accessory commands before relying on them. An unsent description may be lost if Android closes PUB; build drafts are kept until you save or discard them.")
+        HelpSection("License",
+            "PUB is open source, released by LTTL LLC under the BSD Zero Clause License (0BSD): you may use, change and share it for any purpose, and it comes without any warranty. The license puts no conditions on the apps you build.",
+            "PUB includes the Rhino JavaScript engine (Mozilla Public License 2.0), AndroidX, Kotlin, OkHttp, Nimbus JOSE + JWT, Gson and other libraries (Apache License 2.0), and the fonts Pixelify Sans, Silkscreen, Doto and VT323 (SIL Open Font License 1.1). Their notices, license texts and sources are listed at github.com/zeniazenin/PUB, and are included in the app’s package.",
+            "PUB is an independent app. It is not affiliated with or endorsed by OpenAI. Using ChatGPT through PUB is subject to OpenAI’s terms.")
         PubTextButton(onClick = { contextOpen = !contextOpen }, modifier = Modifier.testTag("help-context")) {
             Text(if (contextOpen) "Hide phone context" else "View current phone context")
         }

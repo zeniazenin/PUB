@@ -51,7 +51,7 @@ Results are data. Each is one escaped JSON line, so a result cannot pose as anot
 
 ## Models
 
-`core/ModelRouting`. Jobs: conversation (the lead agent), research, screen plan, building and fixes, screen check. The model for a job is, in order:
+`core/ModelRouting`. Jobs: conversation (the lead agent), research, screen plan, building and fixes, screen check. AI inside apps (`docs/ai-in-apps.md`) has its own choice in Settings; the lead agent cannot choose or change it. The model for a job is, in order:
 
 1. the user's own choice for that job (**Settings → ChatGPT account**);
 2. while model selection is automatic, the lead agent's choice for this build (`models` in its decision);

@@ -60,6 +60,21 @@ never send anything: `SimulatedAi` answers valid requests with fixed content and
 Audio and video (OpenAI does not accept them on this route), gallery pictures and picked images, live web results, generated
 pictures, results that arrive word by word, and requests in the background.
 
+## Validation
+
+On December 27, 2026, on a Samsung SM-S948U and on the computer:
+
+- All JVM tests and lint pass (`AiContractTest` covers the contract, counting and simulated answers).
+- The whole device suite passed: 172 tests, 153 passed and 19 skipped because they need an explicit argument.
+  `AiInAppsDeviceTest` drives an expense app, a photo app and a shopping app with a fake backend: permission, refusal, limits,
+  cancelling, stopping, blocked and undeclared access, records, and the photo copy.
+- Live (`-e pubLiveAi true`, four requests), about 3 seconds each: two expenses sorted with amounts, one line of shopping split
+  into three records, and a generated test picture identified.
+- Live builds of a shopping list, from a request that did not mention AI: the builder chose `ai` both times, and used records once
+  they existed (483 s, one automatic repair, 8 of 8 behavior checks).
+- **Not exercised:** a photo taken with the real camera, a generated app with real answers, and OpenAI's refusals (limits, an
+  account without access).
+
 ## Open before a wide release
 
 - OpenAI's pages describe plan usage for the app itself and do not say whether apps generated inside it may share it. Ask first.

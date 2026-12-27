@@ -52,7 +52,7 @@ Changes that follow from this:
 
 ### The capability sheet
 
-The lead agent and the researcher get `BuildEnvironment.capabilitySheet()`: what apps can do (the same facts the researcher already had, from `BuildEnvironment.metadata()` and `HardwareContract`) followed by `BuildEnvironment.CANNOT`, the hard limits in plain words: sound (measurements only: the fundamental from 65 to 400 Hz, the strongest frequency up to 16 kHz, 22 band levels and loudness; no raw audio, recording, calibrated levels or recognition; the text comes from `SoundGuide`), computing (150 ms per event, nothing in the background, so no mining or long computations), no network, no timers or notifications, camera and media limits, and hardware that this phone does not have.
+The lead agent and the researcher get `BuildEnvironment.capabilitySheet()`: what apps can do (the same facts the researcher already had, from `BuildEnvironment.metadata()` and `HardwareContract`) followed by `BuildEnvironment.CANNOT`, the hard limits in plain words: sound (measurements only: the fundamental from 65 to 400 Hz, the strongest frequency up to 16 kHz, 22 band levels and loudness; no raw audio, recording, calibrated levels or recognition; the text comes from `SoundGuide`), computing (150 ms per event, nothing in the background, so no mining or long computations), no network except AI (`AiGuide`, `docs/ai-in-apps.md`), no timers or notifications, camera and media limits, and hardware that this phone does not have.
 
 ### PUB replies
 
@@ -98,7 +98,7 @@ Nothing an app saved, no files, photos, recordings or sensor readings are sent, 
 
 - The specialists are still separate single requests. An answer costs one request, plus one for every round in which the lead agent uses tools.
 - PUB's reply about what was built is the builder's own account. The host verifies only that the package changed, that it runs, and what the behavior checks and the screen check cover.
-- Bird calls and other sounds above 400 Hz: when this was written an app got only loudness for them. The host was widened the same day (`docs/microphone-spectrum.md`): apps now also get the strongest frequency up to 16 kHz and 22 band levels, and a `bars` component to draw them. An app still cannot record a sound or recognise what made it.
+- Bird calls and other sounds above 400 Hz: when this was written an app got only loudness for them. The host was widened the same day (`docs/microphone-spectrum.md`): apps now also get the strongest frequency up to 16 kHz and 22 band levels, and a `bars` component to draw them. An app still cannot record a sound or recognise what made it; AI inside apps (`docs/ai-in-apps.md`) gets no sound either.
 
 ## Implementation areas
 

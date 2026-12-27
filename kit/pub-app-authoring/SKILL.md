@@ -66,7 +66,7 @@ file. The app you write goes in the user's workspace, not in the skill folder; r
    (`Water Tracker` gives `water-tracker.pubapp`), and writes nothing while the check fails. `-o <file>` chooses
    another place.
 5. Tell the user what you built, what you could not build and why, which behavior you could verify only by reading
-   the code (the tool cannot change the date, restore saved data from an earlier run or use hardware), and how to get
+   the code (the tool cannot change the date, restore saved data from an earlier run, use hardware or get real AI results), and how to get
    the file onto the phone: move it
    there (USB, a cloud drive, email or a message to themselves), open PUB, tap Import on the home screen and choose
    the file. PUB validates it, runs the checks again, shows a preview and saves it only when they choose to.
@@ -84,7 +84,9 @@ file. The app you write goes in the user's workspace, not in the skill folder; r
 ## Rules that are easy to break
 
 - Declare a capability only if the source uses it, and use nothing the app did not declare.
-- No effects during `init` except `storage.save` and `files.request`; hardware and the microphone start only from a
-  user's tap.
+- No effects during `init` except `storage.save`, `files.request` and `ai` requests; hardware and the microphone start only
+  from a user's tap.
+- AI (`ai`) is a function the app's code calls, with fields or records as its result, not a chat for the user. Keep the app
+  usable when a request fails, and do in code what code can do exactly.
 - Never fake a feature PUB lacks. Say in the app's screen and in your reply what it cannot do.
 - Do not edit a `.pubapp` produced by `pack` by hand afterwards; change the folder and pack again.

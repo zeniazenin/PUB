@@ -1,6 +1,6 @@
 # PUB — Personal Utility Builder
 
-Android host for small, locally stored JavaScript apps. Version 0.7.0 adds background building, completion notifications and durable build drafts to the launcher, ChatGPT builder, automatic visual repair and native hardware capabilities. A new install starts with one sample app, Tip Calculator.
+Android host for small, locally stored JavaScript apps. You describe an app, PUB builds it with your ChatGPT account, checks it and runs it on the phone. Apps can use the phone's hardware and, for work that needs understanding, AI, each only with your permission. Version 0.7.0. A new install starts with one sample app, Tip Calculator.
 
 ## Use
 
@@ -43,6 +43,14 @@ No API key is used. ChatGPT authorization/plan eligibility and available models 
 - Content reports (Google Play's AI-Generated Content policy): **Report content** on a build result, **Report research** on the Research card and **Report app** in a launcher tile's long-press menu open an in-app form. It has a reason, optional details, and an **Include** option, checked by default, that attaches the app's name, description and code (up to 40,000 characters) or the research summary and sources. The report is sent to the developer's endpoint (`tools/report-endpoint`, a Google Apps Script web app that stores reports in a Google Sheet), never to OpenAI. It never contains phone context, account details, saved data, files or photos (`core/ContentReport`). Builds without an endpoint show that reporting isn't set up.
 - Settings and Help & guide link to the privacy policy (`docs/privacy-policy.md` by default; see "Release builds").
 
+## AI inside apps
+
+An app's own code can call ChatGPT like a function: a list app sorts what you type, a photo app names what you photographed. It is
+not a chat, and the app's normal screens show the result. You allow it once per app; after that the app decides when to send a
+request and what is in it, only while it is open on the screen. PUB sends each request with your ChatGPT plan, shows today's count
+above the app and stops at a daily limit. Results are typed fields, lists of records or plain text, and can be wrong. Contract,
+limits and test record: `docs/ai-in-apps.md`.
+
 ## Build and test
 
 Requirements: JDK 17, Android SDK 36/build-tools 36.0.0. PUB targets Android 16 (API 36), as Google Play requires for new apps and updates since August 31, 2026, with Android 12 (API 31) as the minimum. Gradle 8.11.1, AGP 8.10.1, Kotlin 2.1.20. On this prepared machine:
@@ -64,7 +72,7 @@ Debug builds are unoptimized and debuggable, so they are not representative of p
 .\.toolchain\android-sdk\platform-tools\adb.exe shell am instrument -w -r app.pub.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Unlock the phone and keep PUB foreground for microphone instrumentation. Default tests use synthetic local project fixtures; microphone tests save a tuner fixture app from the test APK (`app/src/androidTest/assets/fixtures/tuner`) and remove it afterwards. Explicitly opted-in live ChatGPT tests use the connected account and submit generation/review requests. The credential-storage test uses a separate test file. See `docs/chatgpt-builder.md` for the protocol and validation status; `docs/architecture.md` describes the original runtime proof.
+Unlock the phone and keep PUB foreground for microphone instrumentation. Default tests use synthetic local project fixtures; microphone tests save a tuner fixture app from the test APK (`app/src/androidTest/assets/fixtures/tuner`) and remove it afterwards. Explicitly opted-in live ChatGPT tests use the connected account and submit generation/review requests. The credential-storage test uses a separate test file. The opt-in flags are `-e pubLiveAi true` (AI inside apps, four requests), `-e pubLiveBuild true` (one complete build; `-e pubLiveMessage` sets what to build, with underscores for spaces) and `-e pubLiveHarness true` (the lead agent). See `docs/chatgpt-builder.md` for the protocol and validation status; `docs/architecture.md` describes the original runtime proof.
 
 ## Release builds
 
@@ -91,7 +99,8 @@ The bundle is `app\build\outputs\bundle\release\app-release.aab`. Create the upl
 
 - `core`: isolated JS engine, UI/package validation, style guide and colour schemes (`StyleGuide`, `StyleColors`), pitch detection, permission policy, OAuth/identity and response-stream validation.
 - `app/auth`: ChatGPT OAuth, encrypted session storage, refresh, revocation, model catalog and Responses stream.
-- `app/builder`: research, UI planning, icon design, generation prompt/contract, behavior checks and cancellable account/generation state.
+- `app/ai`: requests that app code makes to ChatGPT, their daily count and the photo copy they send; `core/AiContract`, `AiUsage` and `SimulatedAi` hold the contract, the limits and the fixed answers for behavior checks.
+- `app/builder`: the lead agent and its tools, research, UI planning, icon design, generation prompt/contract, behavior checks and cancellable account/generation state.
 - `app/projects`: atomic local package library, per-app specs (original request, research brief, behavior checks) and each app's private file folder (`AppFiles`).
 - `core/AppPackage`, `app/projects/AppPackages.kt`, `app/ui/AppPackageDialogs.kt`: the `.pubapp` file, and importing and exporting it. `app/builder/AuthoringGuide.kt`: the guide for assistants outside PUB, assembled from the builder's own instructions.
 - `kit`: `pub-kit`, the desktop tool that checks, packs and unpacks an app with `core`'s engine and validators, and `kit/pub-app-authoring`, the authoring kit (skill, guide, template) that `:kit:authoringKit` zips with the tool. See `docs/app-packages.md`.
@@ -103,7 +112,7 @@ The bundle is `app\build\outputs\bundle\release\app-release.aab`. Create the upl
 
 ## Remaining limits
 
-Generated apps are limited to PUB's component/effect contract, not arbitrary Android apps. Apps reach files outside their private folder only when the user picks them (no browsing, background access, sharing to other apps or online-only documents such as Google Docs); the system picker and real document providers have not yet been tested on a phone. Video, raw camera frames, OCR, private/health sensors, biometric templates, Wi-Fi configuration, arbitrary USB drivers, NFC writes/payments, proprietary accessory protocols, scheduled/background work inside generated apps and general networking are not implemented. Apps are shared only as files the user exports and imports (`docs/app-packages.md`); there is no catalog or link sharing, an imported app gets no research, visual review or automatic repair, and import, export and the system pickers they use have not yet been tested on a phone. Builder generation/review can run in the background; submitted build drafts are checkpointed, but idle unsent prompt changes are not autosaved. Bluetooth audio routing does not implement Galaxy Buds noise-cancellation controls. Accessory compatibility requires its documented protocol; hardware absence returns an error. The user must test each generated app; a valid initial UI is not a correctness guarantee. A follow-up change that completes replaces the draft; there is no undo to an earlier version of a draft (describe the reversal as another change, or discard the draft). OAuth process-death recovery starts a fresh login; it never persists an unfinished authorization code/verifier. Pitch accuracy of microphone apps against a reference tuner remains a manual test.
+Generated apps are limited to PUB's component/effect contract, not arbitrary Android apps. Apps reach files outside their private folder only when the user picks them (no browsing, background access, sharing to other apps or online-only documents such as Google Docs); the system picker and real document providers have not yet been tested on a phone. AI inside apps gets text and photos taken in the app, not audio, video or live web results, and only while the app is on the screen. Video, raw camera frames, on-device text recognition, private/health sensors, biometric templates, Wi-Fi configuration, arbitrary USB drivers, NFC writes/payments, proprietary accessory protocols, scheduled/background work inside generated apps and general networking are not implemented. Apps are shared only as files the user exports and imports (`docs/app-packages.md`); there is no catalog or link sharing, an imported app gets no research, visual review or automatic repair, and import, export and the system pickers they use have not yet been tested on a phone. Builder generation/review can run in the background; submitted build drafts are checkpointed, but idle unsent prompt changes are not autosaved. Bluetooth audio routing does not implement Galaxy Buds noise-cancellation controls. Accessory compatibility requires its documented protocol; hardware absence returns an error. The user must test each generated app; a valid initial UI is not a correctness guarantee. A follow-up change that completes replaces the draft; there is no undo to an earlier version of a draft (describe the reversal as another change, or discard the draft). OAuth process-death recovery starts a fresh login; it never persists an unfinished authorization code/verifier. Pitch accuracy of microphone apps against a reference tuner remains a manual test.
 
 ## Launcher editing (0.4.3)
 
@@ -159,4 +168,8 @@ A builder preview has **Request changes** beside **Save locally** / **Save chang
 
 ## License
 
-PUB is released under the [BSD Zero Clause License (0BSD)](LICENSE). Anyone may use, copy, change and share it, for any purpose, with or without a fee and without having to give credit. The Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) belongs to Gradle and stays under its Apache-2.0 license. The libraries PUB uses keep their own licenses. The bundled fonts in `app/src/main/res/font` (Pixelify Sans by the Pixelify Sans Project Authors, Silkscreen by the Silkscreen Project Authors, Doto by the Doto Project Authors, VT323 by the VT323 Project Authors) are under the SIL Open Font License 1.1; their license texts ship in `app/src/main/assets/licenses`.
+PUB is released by LTTL LLC under the [BSD Zero Clause License (0BSD)](LICENSE). Anyone may use, copy, change and share it, for any purpose, with or without a fee and without having to give credit. It comes without any warranty. The license puts no conditions on the apps you build with PUB, and the template in the authoring kit is under it too.
+
+PUB includes other people's work that stays under its own license, which this license does not change: the Rhino JavaScript engine (Mozilla Public License 2.0), AndroidX, Kotlin, OkHttp, Nimbus JOSE + JWT, Gson and other libraries (Apache License 2.0), and four fonts (SIL Open Font License 1.1). [Third-party notices](app/src/main/assets/licenses/THIRD-PARTY-NOTICES.md) lists each with its version and source. The notices and license texts ship inside the app and in the authoring kit. If you share PUB or a changed copy, keep them with it. The Gradle wrapper belongs to Gradle and is under the Apache License 2.0.
+
+PUB is an independent app. It is not affiliated with or endorsed by OpenAI. Your use of ChatGPT through PUB is subject to OpenAI's terms.

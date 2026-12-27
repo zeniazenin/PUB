@@ -67,6 +67,19 @@ interface BuilderState {
     val checksReport:app.pub.core.ChecksReport?
     /** Why checks still fail, could not run or could not be repaired. Never blocks preview or save. */
     val checksError:String?
+    /** What the lead agent looked at or did in the latest turn, one line each, and any change of model. Not persisted. */
+    val agentActivity:List<String>
+    /** What the lead agent remembers about the user across apps. */
+    val agentMemory:app.pub.core.AgentMemory
+    /** Why the memory could not be read or changed. */
+    val agentMemoryError:String?
+    val agentMemoryEnabled:Boolean
+    /** The user's own model per job, by [app.pub.core.ModelRouting.Role] ID; a job without one is PUB's choice. */
+    val roleModels:Map<String,String>
+    fun selectRoleModel(role:app.pub.core.ModelRouting.Role,id:String?)
+    fun forgetNote(id:String)
+    fun clearAgentMemory()
+    fun enableAgentMemory(enabled:Boolean)
     val history:List<PromptHistoryEntry>
     val historyError:String?
     /** A newly designed icon for a saved app, waiting for the user to use or dismiss it. */

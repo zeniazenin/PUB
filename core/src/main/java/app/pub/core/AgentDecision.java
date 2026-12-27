@@ -7,7 +7,9 @@ import com.google.gson.JsonParser;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What PUB's lead agent decided to do with one message from the user: answer it, ask something first, or build. For a
@@ -24,7 +26,7 @@ import java.util.Set;
  * an unreadable decision as before.)
  *
  * <pre>{"action":"build","reply":"…","requirements":[{"text":"…","verdict":"partial","note":"…"}],
- *  "research":true,"planUi":true,"directive":"…"}</pre>
+ *  "research":true,"planUi":true,"directive":"…","models":{"build":"a model ID"}}</pre>
  */
 public final class AgentDecision {
     public static final String BUILD = "build";
@@ -70,15 +72,22 @@ public final class AgentDecision {
     public final String directive;
     /** The form sent with a question, or null: without one, or when the one sent was not a valid form. */
     public final AskSurface form;
+    /**
+     * The models the lead agent chose for this build's jobs, by {@link ModelRouting.Role} ID. Only a wish: the host uses one
+     * when the account has it and the user leaves the choice to PUB ({@link ModelRouting#resolve}).
+     */
+    public final Map<String, String> models;
 
-    private AgentDecision(String action, String reply, List<Requirement> requirements, boolean research, boolean planUi, String directive, AskSurface form) {
+    private AgentDecision(String action, String reply, List<Requirement> requirements, boolean research, boolean planUi, String directive, AskSurface form,
+                          Map<String, String> models) {
         this.action = action; this.reply = reply; this.requirements = Collections.unmodifiableList(requirements);
         this.research = research; this.planUi = planUi; this.directive = directive; this.form = form;
+        this.models = Collections.unmodifiableMap(models);
     }
 
     /** The decision used when there is no lead agent or its answer could not be read: build, with every specialist. */
     public static AgentDecision defaultBuild() {
-        return new AgentDecision(BUILD, "", List.of(), true, true, "", null);
+        return new AgentDecision(BUILD, "", List.of(), true, true, "", null, Map.of());
     }
 
     public boolean builds() { return BUILD.equals(action); }
@@ -88,7 +97,7 @@ public final class AgentDecision {
      * kept; the reply is not, because it was the answer the user has already read.
      */
     public AgentDecision asBuild() {
-        return builds() ? this : new AgentDecision(BUILD, "", requirements, true, true, directive, null);
+        return builds() ? this : new AgentDecision(BUILD, "", requirements, true, true, directive, null, models);
     }
 
     /** The requirements PUB can only partly do or cannot do, one per line as "text: note"; empty when there are none. */
@@ -159,11 +168,23 @@ public final class AgentDecision {
             }
             // Only a question has a form. One that is not a valid form is dropped here instead of rejecting the decision.
             AskSurface form = ASK.equals(action) ? AskSurface.fromModel(o.get("form")) : null;
-            return new AgentDecision(action, reply, requirements, flag(o, "research"), flag(o, "planUi"), string(o, "directive", MAX_DIRECTIVE), form);
+            return new AgentDecision(action, reply, requirements, flag(o, "research"), flag(o, "planUi"), string(o, "directive", MAX_DIRECTIVE), form, models(o.get("models")));
         } catch (RuntimeException error) {
             // Do not include raw output or exception causes in UI/logs.
             throw invalid();
         }
+    }
+
+    /** The usable entries of the "models" field; the lead agent itself is already running, so it cannot be moved. */
+    private static Map<String, String> models(JsonElement value) {
+        Map<String, String> chosen = new TreeMap<>();
+        if (value == null || !value.isJsonObject()) return chosen;
+        for (ModelRouting.Role role : ModelRouting.Role.values()) {
+            if (role == ModelRouting.Role.LEAD) continue;
+            JsonElement id = value.getAsJsonObject().get(role.id);
+            if (id != null && id.isJsonPrimitive() && !id.getAsString().isBlank() && id.getAsString().length() <= 200) chosen.put(role.id, id.getAsString());
+        }
+        return chosen;
     }
 
     /** A missing or non-boolean flag means the specialist runs. */

@@ -8,18 +8,23 @@ import android.os.Looper
 import androidx.compose.runtime.*
 import app.pub.auth.ChatGptAuth
 import app.pub.auth.ModelChoice
+import app.pub.auth.ModelUnavailableException
 import app.pub.core.AgentDecision
+import app.pub.core.AgentLoop
+import app.pub.core.AgentMemory
 import app.pub.core.AppSpec
 import app.pub.core.AppTestSuite
 import app.pub.core.BuildReplies
 import app.pub.core.ChecksReport
 import app.pub.core.Conversation
 import app.pub.core.ProjectBundle
+import app.pub.core.ModelRouting
 import app.pub.core.ModelSelection
 import app.pub.core.ResearchBrief
 import app.pub.core.UiPlan
 import app.pub.projects.AppSpecStore
 import app.pub.projects.AppSpecStoreException
+import app.pub.projects.ProjectStore
 import app.pub.projects.SavedProject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -76,6 +81,14 @@ class BuilderController(private val application: Application, private val backen
     private val agent=BuildAgent(auth)
     private val historyStore=PromptHistoryStore(historyContext)
     private val specStore=AppSpecStore(historyContext)
+    private val memoryStore=AgentMemoryStore(historyContext)
+    // Created on first use, off the main thread: it opens the library's folder.
+    private val tools by lazy {
+        AgentTools(application,ProjectStore(historyContext),specStore,historyStore,memoryStore) { question ->
+            val found=auth.research(modelFor(ModelRouting.Role.RESEARCH,null),AgentTools.LOOK_UP_INSTRUCTIONS,"Question:\n$question",webSearch=true)
+            found.text+(if(found.sources.isEmpty()) "\nNo sources were cited." else "\nSources:\n"+found.sources.joinToString("\n") { "- ${it.title}: ${it.url}" })
+        }
+    }
     private val historyStartup=scope.async(Dispatchers.IO) { historyStore.recoverInterrupted() }
     private val main=Handler(Looper.getMainLooper())
     private var job: Job?=null
@@ -89,6 +102,11 @@ class BuilderController(private val application: Application, private val backen
     private var draftRepairPass = 0
     companion object {
         const val MAX_VISUAL_REPAIRS = 2
+        const val AUTOMATIC_NOTE = "PUB uses the newest available Astra model, and may choose another of your models for part of a build when it suits the job better."
+        private const val MEMORY_PREF = "agent_memory"
+        private const val ROLE_PREF = "model_role_"
+        private const val RECORD_PREF = "model_record"
+        private const val REFUSED_MS = 10*60_000L
         /** The lead agent is reading the message; BuildNotifications.phase maps this label by its "reading" substring. */
         const val THINKING = "Reading your message…"
         const val RESEARCH_SKIPPED = "Not researched again: this change needs no new research."
@@ -201,6 +219,7 @@ class BuilderController(private val application: Application, private val backen
         if(backgroundManaged && (restoring || saving || buildInProgress || hasBuildResult)) return
         // A conversation about this app that has built nothing yet continues where it stopped.
         if(lastTurnReplied && draft==null && editingProject?.id==project.id) return
+        agentActivity=emptyList()
         resetWork(); historySessionId=java.util.UUID.randomUUID().toString(); editingProject = project; prompt = ""; clearDraft(); message = null
         conversation=Conversation.EMPTY // The app's own conversation arrives with its spec.
         loadSpec(project)
@@ -209,6 +228,7 @@ class BuilderController(private val application: Application, private val backen
         if(backgroundManaged && (restoring || saving || buildInProgress || hasBuildResult)) return
         // A conversation about a new app that has built nothing yet continues where it stopped; Start over clears it.
         if(lastTurnReplied && draft==null && editingProject==null) return
+        agentActivity=emptyList()
         resetWork(); historySessionId=java.util.UUID.randomUUID().toString(); editingProject = null; prompt = ""; clearDraft(); message = null; conversation=Conversation.EMPTY; loadSpec(null)
     }
     private fun resetWork() {
@@ -221,16 +241,91 @@ class BuilderController(private val application: Application, private val backen
     override var models by mutableStateOf(emptyList<ModelChoice>()); private set
     override var selectedModel by mutableStateOf(backend?.initialModel ?: ""); private set
     override var automaticModelSelection by mutableStateOf(prefs.getString("preferred_model", null)==null); private set
-    override var modelSelectionNote by mutableStateOf("Automatic selection prefers the newest available Astra model."); private set
+    override var modelSelectionNote by mutableStateOf(AUTOMATIC_NOTE); private set
     override var prompt by mutableStateOf("")
     override var busy by mutableStateOf<String?>(if(backgroundManaged) "Restoring builder..." else null); private set
     override var message by mutableStateOf<String?>(null); private set
+    override var agentActivity by mutableStateOf(emptyList<String>()); private set
+    override var agentMemory by mutableStateOf(AgentMemory.EMPTY); private set
+    override var agentMemoryError by mutableStateOf<String?>(null); private set
+    override var agentMemoryEnabled by mutableStateOf(prefs.getBoolean(MEMORY_PREF,true)); private set
+    override var roleModels by mutableStateOf(ModelRouting.Role.entries.mapNotNull { role -> prefs.getString(ROLE_PREF+role.id,null)?.let { role.id to it } }.toMap()); private set
+    private val modelRecord=ModelRouting.Record.parse(prefs.getString(RECORD_PREF,null))
+    // Models ChatGPT refused, and until when (elapsed real time) PUB tries another one first. Not persisted.
+    private val refusedModels=HashMap<String,Long>()
+    // The lead agent's model choices for the build whose draft is being checked.
+    private var turnModels=emptyMap<String,String>()
+    private suspend fun loadMemory() {
+        try {agentMemory=withContext(Dispatchers.IO) {memoryStore.read()};agentMemoryError=null}
+        catch(error:CancellationException) {throw error}
+        catch(_:Exception) {agentMemory=AgentMemory.EMPTY;agentMemoryError=AgentMemoryStore.UNREADABLE}
+    }
+    private fun changeMemory(change:()->Unit) {
+        scope.launch {
+            val failed=withContext(Dispatchers.IO) {runCatching(change).isFailure}
+            loadMemory()
+            if(failed && agentMemoryError==null) agentMemoryError="The assistant's memory could not be changed. Check free space and try again."
+        }
+    }
+    override fun forgetNote(id:String)=changeMemory {memoryStore.update {it.without(id)}}
+    override fun clearAgentMemory()=changeMemory {memoryStore.clear()}
+    override fun enableAgentMemory(enabled:Boolean) {
+        prefs.edit().putBoolean(MEMORY_PREF,enabled).apply();agentMemoryEnabled=enabled
+    }
+    /** The user's own model for one job; null leaves it to PUB. Only a model of the connected account can be chosen. */
+    override fun selectRoleModel(role:ModelRouting.Role,id:String?) {
+        if(busy!=null || buildInProgress || id!=null && models.none { it.id==id }) return
+        prefs.edit().apply { if(id==null) remove(ROLE_PREF+role.id) else putString(ROLE_PREF+role.id,id) }.apply()
+        roleModels=if(id==null) roleModels-role.id else roleModels+(role.id to id)
+    }
+    /** Only the user's own models have a record worth keeping; an injected backend's results stay out of the preferences. */
+    private fun saveModelRecord() { if(backend==null) prefs.edit().putString(RECORD_PREF,modelRecord.toJson()).apply() }
+    private fun modelName(id:String)=models.find { it.id==id }?.name ?: id
+    /** The model for one job ([ModelRouting.resolve]); [chosen] are the lead agent's choices for this turn. */
+    private fun modelFor(role:ModelRouting.Role,chosen:Map<String,String>?,selected:String=selectedModel):String =
+        ModelRouting.resolve(role,roleModels,chosen?.get(role.id),selected,automaticModelSelection,models.map { it.id })
+    /**
+     * Runs one job on [model] and returns its result with the model that did it. When ChatGPT refuses the model itself and
+     * the user leaves the choice to PUB, the job is tried once on another one, and the user is told. Every other failure
+     * (no connection, an expired session, an unusable or refused answer) is thrown as before: nothing is retried silently.
+     */
+    private suspend fun <T> onModel(role:ModelRouting.Role,model:String,block:(String)->T):Pair<T,String> {
+        suspend fun attempt(id:String):T {
+            val started=android.os.SystemClock.elapsedRealtime()
+            fun record(ok:Boolean) {
+                modelRecord.request(role,id,ok,android.os.SystemClock.elapsedRealtime()-started)
+                saveModelRecord()
+            }
+            return try {network {block(id)}.also {record(true);refusedModels.remove(id)}}
+                catch(error:ModelUnavailableException) {record(false);refusedModels[id]=android.os.SystemClock.elapsedRealtime()+REFUSED_MS;throw error}
+        }
+        fun other(from:String):String? {
+            val now=android.os.SystemClock.elapsedRealtime()
+            return ModelRouting.fallback(role,roleModels,from,selectedModel,automaticModelSelection,models.map { it.id },refusedModels.filterValues { it>now }.keys)
+        }
+        val first=if((refusedModels[model] ?: 0)>android.os.SystemClock.elapsedRealtime()) other(model) ?: model else model
+        if(first!=model) agentActivity=agentActivity+"${modelName(first)} did ${role.label.lowercase()}: ${modelName(model)} was refused recently"
+        return try {attempt(first) to first} catch(error:ModelUnavailableException) {
+            val next=other(first) ?: throw error
+            agentActivity=agentActivity+"ChatGPT refused ${modelName(first)}, so ${modelName(next)} did ${role.label.lowercase()}"
+            attempt(next) to next
+        }
+    }
+    /** What the lead agent may choose from; null when the user chose the model or there is nothing to choose. */
+    private fun modelCatalog():String? {
+        if(!automaticModelSelection || models.size<2) return null
+        return models.take(30).joinToString("\n") { model ->
+            val record=modelRecord.describe(model.id)
+            "- ${model.id}: ${model.name}"+(if(model.id==selectedModel) " (the default)" else "")+(if(record.isEmpty()) "" else ". On this phone: $record")
+        }+roleModels.filter { (_,id) -> models.any { it.id==id } }.entries.joinToString("") { "\nThe user fixed the model for ${it.key}: ${it.value}. Do not choose another for it." }
+    }
     override var draft by mutableStateOf<ProjectBundle?>(null); private set
     override var draftHistoryId by mutableStateOf<String?>(null); private set
     override var history by mutableStateOf(emptyList<PromptHistoryEntry>()); private set
     override var historyError by mutableStateOf<String?>(null); private set
     private var historyRefreshEpoch=0L
     init {
+        scope.launch { loadMemory() }
         if(backgroundManaged) scope.launch {
             loadAccount()
             try {
@@ -491,7 +586,7 @@ class BuilderController(private val application: Application, private val backen
         modelSelectionNote=when {
             preferred!=null && models.none { it.id==preferred } -> "Your saved model is unavailable for this account. Using an available model; Astra is preferred."
             preferred!=null -> "Using your saved model choice."
-            else -> "Automatic selection prefers the newest available Astra model."
+            else -> AUTOMATIC_NOTE
         }
     }
     /** Persist only an intentional choice from the active account's actual model catalog. */
@@ -512,18 +607,25 @@ class BuilderController(private val application: Application, private val backen
         message=if(revoked) "ChatGPT disconnected. Saved apps still work offline." else "Signed out locally. Remote revocation was not confirmed; disconnect PUB in ChatGPT Settings."
     }
     /**
-     * The lead agent's decision for [request]. A decision that cannot be read is asked for once more and then replaced by
-     * a plain build with every specialist, so the user is never stuck on it. Cancellation and failures to reach ChatGPT
+     * The lead agent's decision for [request], made in its harness ([AgentLoop]) with the tools for [turn]. A decision that
+     * cannot be read is asked for once more (by the harness itself) and then replaced by a plain build with every
+     * specialist, so the user is never stuck on it. Cancellation and failures to reach ChatGPT
      * (no connection, an expired session, a usage limit) are thrown: a build would fail on them too.
      */
-    private suspend fun decide(model:String,request:String,context:String,talk:Conversation,existing:ProjectBundle?,basis:EditBasis?,
+    private suspend fun decide(turn:AgentTurn,talk:Conversation,
                                formAnswer:app.pub.core.AskSurface.Answer?):AgentDecision {
-        repeat(2) {
+        val model=modelFor(ModelRouting.Role.LEAD,null)
+        val memory=if(agentMemoryEnabled) agentMemory else AgentMemory.EMPTY
+        // Memory that cannot be read is neither used nor changed.
+        val remembers=agentMemoryEnabled && agentMemoryError==null
+        val catalog=modelCatalog()
+        repeat(if(backend!=null) 2 else 1) {
             try {
-                return network {
-                    if(backend!=null) backend.decide(model,request,talk,existing) ?: AgentDecision.defaultBuild()
-                    else agent.decide(model,request,context,talk,existing,basis?.originalRequest,formAnswer)
-                }
+                return if(backend!=null) network { backend.decide(model,turn.request,talk,turn.existing) ?: AgentDecision.defaultBuild() }
+                else onModel(ModelRouting.Role.LEAD,model) { id ->
+                    agent.decide(id,turn.request,turn.context,talk,turn.existing,turn.basis?.originalRequest,formAnswer,
+                        tools.forTurn(turn,remembers,webSearch=!auth.webSearchUnavailable()),memory,catalog) { line -> main.post { if(sending==turn.request) agentActivity=agentActivity+line } }
+                }.first
             } catch(error:CancellationException) {throw error}
             catch(error:java.io.IOException) {throw error}
             catch(error:IllegalStateException) {
@@ -531,7 +633,8 @@ class BuilderController(private val application: Application, private val backen
                 if(error.message?.contains("ChatGPT")==true) throw error
                 return AgentDecision.defaultBuild()
             }
-            catch(_:IllegalArgumentException) {/* Unreadable: ask once more. */}
+            catch(_:IllegalArgumentException) {/* Unreadable: ask a fake agent once more; the harness already did. */}
+            finally {if(remembers) withContext(NonCancellable) {loadMemory()}}
         }
         return AgentDecision.defaultBuild()
     }
@@ -539,8 +642,9 @@ class BuilderController(private val application: Application, private val backen
      * Research is advisory: it never blocks building. Any failure other than cancellation continues without
      * a brief and with a short note. A fake backend's research() is used instead of the real Researcher.
      */
-    private suspend fun research(model:String,request:String,existing:ProjectBundle?,stored:ResearchBrief?,talk:Conversation,decision:AgentDecision):Pair<ResearchBrief?,String?> = try {
-        val brief=network { if(backend!=null) backend.research(model,request,existing,stored) else researcher.research(model,request,existing,stored,talk,decision) }
+    private suspend fun research(request:String,existing:ProjectBundle?,stored:ResearchBrief?,talk:Conversation,decision:AgentDecision):Pair<ResearchBrief?,String?> = try {
+        val brief=onModel(ModelRouting.Role.RESEARCH,modelFor(ModelRouting.Role.RESEARCH,decision.models)) { model ->
+            if(backend!=null) backend.research(model,request,existing,stored) else researcher.research(model,request,existing,stored,talk,decision) }.first
         brief to if(brief!=null && !brief.web && backend==null && auth.webSearchUnavailable()) RESEARCH_WEB_UNAVAILABLE else null
     } catch(error:CancellationException) {throw error}
     catch(_:Exception) {null to RESEARCH_FAILED}
@@ -552,8 +656,9 @@ class BuilderController(private val application: Application, private val backen
      * The UI plan for a build and a note when planning failed (the build then continues without a plan). For a change,
      * [stored] is the app's current plan, which the planner returns updated. A fake backend's plan() is used instead.
      */
-    private suspend fun planUi(model:String,request:String,context:String,brief:ResearchBrief?,existing:ProjectBundle?,stored:UiPlan?,talk:Conversation,decision:AgentDecision):Pair<UiPlan?,String?> = try {
-        network { if(backend!=null) backend.plan(model,request,existing,brief,stored) else planner.plan(model,request,context,brief,existing,stored,talk,decision) } to null
+    private suspend fun planUi(request:String,context:String,brief:ResearchBrief?,existing:ProjectBundle?,stored:UiPlan?,talk:Conversation,decision:AgentDecision):Pair<UiPlan?,String?> = try {
+        onModel(ModelRouting.Role.PLAN,modelFor(ModelRouting.Role.PLAN,decision.models)) { model ->
+            if(backend!=null) backend.plan(model,request,existing,brief,stored) else planner.plan(model,request,context,brief,existing,stored,talk,decision) }.first to null
     } catch(error:CancellationException) {throw error}
     catch(_:Exception) {null to PLANNING_FAILED}
     /**
@@ -585,8 +690,8 @@ class BuilderController(private val application: Application, private val backen
         // The text in the box that this turn sends; a turn that goes through empties the box if it still holds it.
         val typed=if(forced==null) prompt else null
         val request=forced ?: formAnswer?.let { (it.summary+if(prompt.isBlank()) "" else "\n"+prompt.trim()).take(8000) } ?: prompt
-        val model=selectedModel;val base=editingProject
-        sending=request
+        val selected=selectedModel;val base=editingProject
+        sending=request;agentActivity=emptyList()
         // What the lead agent held back when it answered instead of building, and whether the last turn ended in a reply:
         // a turn that fails or is cancelled leaves that reply (and Build it anyway) where it was.
         val held=heldDecision;val replied=lastTurnReplied
@@ -600,7 +705,7 @@ class BuilderController(private val application: Application, private val backen
         val pendingSpec=specLoad
         // The turn's first phase; later phases set their own labels.
         operation(THINKING) {
-            check(model.isNotBlank()) { "Select an available model first" }
+            check(selected.isNotBlank()) { "Select an available model first" }
             require(request.isNotBlank() && request.length<=8000) { "Write your message in 1 to 8000 characters" }
             var historyId: String?=null
             // Set once this build's draft is committed. A later automatic repair can replace draftHistoryId.
@@ -622,7 +727,8 @@ class BuilderController(private val application: Application, private val backen
                 val basis=draftBasis ?: editingSpec?.takeIf { base!=null && editingProject?.id==base.id }
                     ?.let { EditBasis(it.request,it.brief,it.tests,it.uiPlan) }
                 // The lead agent reads the message first. Told to build anyway, its earlier decision becomes a build.
-                val decision=if(forced!=null) held?.asBuild() ?: AgentDecision.defaultBuild() else decide(model,request,context,talk,existing,basis,formAnswer)
+                val decision=if(forced!=null) held?.asBuild() ?: AgentDecision.defaultBuild() else
+                    decide(AgentTurn(request,talk.userMessages(),context,existing,basis,checksReport,visualReview,base?.id,session,currentCoroutineContext()[Job]),talk,formAnswer)
                 currentCoroutineContext().ensureActive()
                 // The conversation once this turn's message is part of it; a forced build's message already is.
                 val asked=if(forced!=null) talk else talk.plusUser(request)
@@ -635,7 +741,9 @@ class BuilderController(private val application: Application, private val backen
                     persistDraft()
                     return@operation
                 }
-                heldDecision=null
+                heldDecision=null;turnModels=decision.models
+                val model=modelFor(ModelRouting.Role.BUILD,decision.models)
+                if(model!=selected) agentActivity=agentActivity+"Building with ${modelName(model)}"
                 // Cancellation cannot leave a persisted request without its ID in this coroutine.
                 journal {
                     withContext(NonCancellable + Dispatchers.IO) {
@@ -651,7 +759,7 @@ class BuilderController(private val application: Application, private val backen
                 if(researching) {
                     busy=RESEARCHING
                     // With a stored brief, research returns the complete updated brief for the app after the change.
-                    val result=research(model,request,existing,basis?.brief,talk,decision)
+                    val result=research(request,existing,basis?.brief,talk,decision)
                     brief=result.first;note=result.second
                     currentCoroutineContext().ensureActive()
                     recordDetail(historyId,researchSummary(brief,note,brief!=null && basis?.brief!=null),PromptHistoryStore::recordResearch)
@@ -666,14 +774,15 @@ class BuilderController(private val application: Application, private val backen
                 if(planning) {
                     busy=PLANNING
                     // The planner works from the research and the phone's screen; a change updates the app's current plan.
-                    val result=planUi(model,request,context,brief,existing,basis?.plan,talk,decision)
+                    val result=planUi(request,context,brief,existing,basis?.plan,talk,decision)
                     plan=result.first;planNote=result.second
                     currentCoroutineContext().ensureActive()
                 } else {plan=basis?.plan;planNote=null}
                 uiPlan=plan;uiPlanNote=planNote
                 busy=BUILDING
-                val generated=network { (backend?.generateApp(model,request,context,existing,basis)
-                    ?: generator.generateApp(model,request,context,existing,brief,basis,plan,talk,decision,planIsCurrent=planning)) }
+                val (generated,builtBy)=onModel(ModelRouting.Role.BUILD,model) { id -> (backend?.generateApp(id,request,context,existing,basis)
+                    ?: generator.generateApp(id,request,context,existing,brief,basis,plan,talk,decision,planIsCurrent=planning)) }
+                if(builtBy!=model) recordDetail(historyId,builtBy,PromptHistoryStore::recordModel)
                 // The same screens, behavior and permissions as before; the name and description are compared apart.
                 val sameApp=existing!=null && generated.bundle.sameAppAs(existing)
                 if(sameApp && generated.bundle.name==existing!!.name && generated.bundle.description==existing.description) {
@@ -690,7 +799,7 @@ class BuilderController(private val application: Application, private val backen
                 }
                 check(historyOutcome(historyId,"ready",generated.bundle.name)) { "The app was built, but its local prompt history could not be saved. Check available storage and try again." }
                 currentCoroutineContext().ensureActive()
-                draft=generated.bundle;draftHistoryId=historyId;draftRequest=request;draftModel=model;draftRepairPass=0;committedResearch=brief;committedPlan=plan
+                draft=generated.bundle;draftHistoryId=historyId;draftRequest=request;draftModel=builtBy;draftRepairPass=0;committedResearch=brief;committedPlan=plan
                 draftOrigin=basis?.originalRequest?.takeIf { it.isNotBlank() } ?: BuildReplies.firstRequest(talk,request)
                 draftTests=generated.tests;checksReport=null;checksError=null
                 draftRequests=withRequest(earlierRequests,request)
@@ -703,7 +812,7 @@ class BuilderController(private val application: Application, private val backen
                 if(prompt==typed) prompt=""
                 if(generated.tests?.isEmpty==true) recordDetail(historyId,NO_CHECKS,PromptHistoryStore::recordChecks)
                 // Behavior checks (and any repairs they need) come before the screenshot of the resulting draft.
-                capturePending=checkBehavior(VisualCaptureRequest(generated.bundle,request,model,context,historyId!!,0,base?.id,session))
+                capturePending=checkBehavior(VisualCaptureRequest(generated.bundle,request,builtBy,context,historyId!!,0,base?.id,session),firstRun=true)
                 message="Rendering a clean preview for visual review…"
                 persistDraft()
             } catch(error: CancellationException) {
@@ -738,7 +847,7 @@ class BuilderController(private val application: Application, private val backen
         uiPlan=null;uiPlanNote=null;committedPlan=null;draftRequests=emptyList()
         // Discarding a draft forgets what was said about it; an edit goes back to the saved app's own conversation.
         conversation=editingSpec?.takeIf { editingProject!=null }?.conversation ?: Conversation.EMPTY
-        lastTurnReplied=false;heldDecision=null
+        lastTurnReplied=false;heldDecision=null;agentActivity=emptyList();turnModels=emptyMap()
         if(backgroundManaged) {
             if(hadResult) busy="Discarding build result..."
             scope.launch {
@@ -764,9 +873,10 @@ class BuilderController(private val application: Application, private val backen
                 val brief=committedResearch;val checks=checksReport;val plan=committedPlan
                 // The review judges against everything the user asked for, not only the latest request.
                 val asked=BuildReplies.userInstructions(draftOrigin,conversation,capture.request)
-                val result=network {
-                    backend?.assess(capture.model,capture.request,capture.bundle,png)
-                        ?: VisualReview(auth).assess(capture.model,asked,capture.bundle,png,brief,checks,plan)
+                // A restored draft can be reviewed before the models are loaded; it then uses the model that built it.
+                val (result,_)=onModel(ModelRouting.Role.REVIEW,modelFor(ModelRouting.Role.REVIEW,turnModels,selectedModel.ifBlank { capture.model })) { id ->
+                    backend?.assess(id,capture.request,capture.bundle,png)
+                        ?: VisualReview(auth).assess(id,asked,capture.bundle,png,brief,checks,plan)
                 }
                 val findings=VisualReview.formatDecision(result)
                 visualReview=findings
@@ -831,11 +941,13 @@ class BuilderController(private val application: Application, private val backen
             val brief=committedResearch;val plan=committedPlan
             // Comparing serializes both whole packages (images included), so it runs off the main thread.
             // Tests returned by a repair are ignored: the build keeps the checks of its initial generation.
-            val (repaired,changed)=network {
-                val result=backend?.generateApp(capture.model,instruction,context,capture.bundle)?.bundle
-                    ?: generator.generate(capture.model,instruction,context,capture.bundle,brief,plan)
+            val (outcome,repairedBy)=onModel(ModelRouting.Role.BUILD,capture.model) { id ->
+                val result=backend?.generateApp(id,instruction,context,capture.bundle)?.bundle
+                    ?: generator.generate(id,instruction,context,capture.bundle,brief,plan)
                 result to (result.toJson()!=capture.bundle.toJson())
             }
+            val (repaired,changed)=outcome
+            if(repairedBy!=capture.model) recordDetail(repairHistoryId,repairedBy,PromptHistoryStore::recordModel)
             repaired.requireReadyAssets()
             check(capture.bundle.capabilities.containsAll(repaired.capabilities)) { "Automatic repair requested additional permissions. Your previous draft has been kept." }
             check(changed) { "Automatic repair made no changes. Your previous draft has been kept." }
@@ -860,7 +972,7 @@ class BuilderController(private val application: Application, private val backen
      * without a non-empty suite. A failure other than cancellation is shown in checksError and never blocks the
      * visual review, preview or save.
      */
-    private suspend fun checkBehavior(start:VisualCaptureRequest):VisualCaptureRequest {
+    private suspend fun checkBehavior(start:VisualCaptureRequest,firstRun:Boolean=false):VisualCaptureRequest {
         val suite=draftTests?.takeUnless { it.isEmpty } ?: return start
         var capture=start
         persistDraft() // The committed draft survives process death while its checks run.
@@ -875,6 +987,8 @@ class BuilderController(private val application: Application, private val backen
                 return capture
             }
             checksReport=report;checksError=null
+            // How the build did before any repair is the model's record; later runs would count it twice.
+            if(firstRun && capture===start) {modelRecord.build(capture.model,report.allPassed());saveModelRecord()}
             // Each run belongs to the request that produced the checked draft: the build itself or a repair.
             recordDetail(capture.historyId,checksSummary(report),PromptHistoryStore::recordChecks)
             persistDraft()

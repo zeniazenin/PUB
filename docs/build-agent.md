@@ -31,7 +31,7 @@ For a build the lead agent also returns:
 
 A build whose instructions are all `impossible` or `present` is turned into an answer, so PUB explains instead of building nothing.
 
-The specialists are the existing steps, now briefed by the lead agent: the researcher (`Researcher`), the UI/UX designer (`UiPlanner`), the builder (`Generator`, with `IconDesigner`), the behavior checks, and the screen reviewer (`VisualReview`). Each is still one request that returns JSON. There is no tool-calling loop; hosted web search and image generation remain the only tools.
+The specialists are the existing steps, now briefed by the lead agent: the researcher (`Researcher`), the UI/UX designer (`UiPlanner`), the builder (`Generator`, with `IconDesigner`), the behavior checks, and the screen reviewer (`VisualReview`). Each is still one request that returns JSON. Since December 27, 2026 the lead agent itself works in a tool-calling loop, with a choice of models and a memory of the user (`docs/agent-harness.md`); the specialists still have no tools beyond hosted web search and image generation.
 
 ### Order of authority
 
@@ -87,7 +87,7 @@ A lead-agent decision that cannot be read is asked for once more and then replac
 
 ## What is sent
 
-- **Lead agent** (new request, every turn): the message, the conversation so far, the phone and build-environment context that builds already send, and for an existing app its name, description, capabilities and source (source over 70,000 characters is left out), plus the request the app was first built from.
+- **Lead agent** (every turn; more than one request when it uses tools, `docs/agent-harness.md`): the message, the conversation so far, the phone and build-environment context that builds already send, and for an existing app its name, description, capabilities and source (source over 70,000 characters is left out), plus the request the app was first built from.
 - **Research** additionally receives the conversation so far (at most 6,000 characters) and the lead agent's brief. It still receives no phone context, app code, saved data or photos.
 - **Planner and builder** additionally receive the conversation (at most 16,000 characters) and the lead agent's brief.
 - **Screen check and repairs** receive everything the user asked for (at most 12,000 characters) instead of only the latest request.
@@ -96,7 +96,7 @@ Nothing an app saved, no files, photos, recordings or sensor readings are sent, 
 
 ## Limits
 
-- The lead agent and the specialists are still separate single requests. An answer costs one request; a build costs one more than before.
+- The specialists are still separate single requests. An answer costs one request, plus one for every round in which the lead agent uses tools.
 - PUB's reply about what was built is the builder's own account. The host verifies only that the package changed, that it runs, and what the behavior checks and the screen check cover.
 - Bird calls and other sounds above 400 Hz: when this was written an app got only loudness for them. The host was widened the same day (`docs/microphone-spectrum.md`): apps now also get the strongest frequency up to 16 kHz and 22 band levels, and a `bars` component to draw them. An app still cannot record a sound or recognise what made it.
 

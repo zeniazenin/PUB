@@ -26,6 +26,8 @@ data class ModelChoice(val id: String, val name: String)
 data class ResearchResult(val text: String, val sources: List<app.pub.core.ResearchBrief.Source>, val webUsed: Boolean)
 /** The connection refused a hosted tool (remembered per tool until sign-in/out); callers can fall back. */
 class ToolUnavailableException(message: String) : IllegalStateException(message)
+/** ChatGPT refused this request for this model (its limit, a rejected request, a server error); another model may work. */
+class ModelUnavailableException(message: String) : IllegalStateException(message)
 class ChatGptAuth(context: Context) {
     private val vault = SecureSession(context)
     private val prefs = context.getSharedPreferences("chatgpt.host", Context.MODE_PRIVATE)
@@ -215,7 +217,8 @@ class ChatGptAuth(context: Context) {
             // Covers cancellation immediately before execute(), before the dispatcher registers it.
             checkActive()
             call.execute().use { response ->
-                checkHttp(response, HostedTool.IMAGE_GENERATION)
+                // A picture that is refused must not look like a refused build: that would run the whole build again.
+                try { checkHttp(response, HostedTool.IMAGE_GENERATION) } catch (error: ModelUnavailableException) { throw IllegalStateException(error.message) }
                 val responseBody = response.body ?: error("Image generation returned an empty response")
                 val encoded = app.pub.core.ImageGenerationOutput.readSse(responseBody.byteStream()) { checkActive() }
                 checkActive()
@@ -389,7 +392,8 @@ class ChatGptAuth(context: Context) {
                 throw ToolUnavailableException(tool.unavailableMessage)
             }
         }
-        check(response.isSuccessful) { when(response.code) {
+        if (response.isSuccessful) return
+        val message = when(response.code) {
             400 -> {
                 val detail=runCatching {
                     val error=JsonParser.parseString(response.peekBody(16_384).string()).asJsonObject.getAsJsonObject("error")
@@ -403,7 +407,10 @@ class ChatGptAuth(context: Context) {
             403 -> "ChatGPT did not authorize this operation. Check plan usage permissions and account eligibility."
             429 -> "ChatGPT usage limit reached. Wait and try again, or choose another available model."
             else -> "ChatGPT request failed (HTTP ${response.code}). Please retry."
-        } }
+        }
+        // The account and the connection are the same for every model; anything else may be this model's own problem.
+        if (response.code == 401 || response.code == 403) throw IllegalStateException(message)
+        throw ModelUnavailableException(message)
     }
     companion object {
         private const val ISSUER="https://auth.openai.com";private const val RESOURCE="https://api.openai.com/v1"

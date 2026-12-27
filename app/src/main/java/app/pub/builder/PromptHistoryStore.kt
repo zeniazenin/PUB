@@ -83,6 +83,8 @@ class PromptHistoryStore(context: Context) {
     }
     /** Records how [id]'s build was researched; replaces an earlier note for the same request. */
     fun recordResearch(id: String, text: String): Boolean = recordDetail(id, text) { copy(research = text) }
+    /** Records that another model than the one [id] started with did the work. */
+    fun recordModel(id: String, model: String): Boolean = recordDetail(id, model) { copy(model = model) }
     /** Records [id]'s latest behavior-check outcome; replaces an earlier one for the same request. */
     fun recordChecks(id: String, text: String): Boolean = recordDetail(id, text) { copy(checks = text) }
     private fun recordDetail(id: String, text: String, change: PromptHistoryEntry.() -> PromptHistoryEntry): Boolean = synchronized(lock) {

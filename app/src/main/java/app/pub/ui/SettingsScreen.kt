@@ -16,11 +16,12 @@ import androidx.compose.ui.unit.dp
 import app.pub.BuildConfig
 import app.pub.HostModel
 import app.pub.builder.BuilderModel
+import app.pub.core.ModelRouting
 import app.pub.projects.SavedProject
 
 /**
  * Settings as grouped sections of list rows, in the order people need them: the ChatGPT account and the model for
- * building, the style guide, access rules, saved apps, then help and tools.
+ * building, the style guide, access rules, saved apps, building on a computer, then help and tools.
  */
 @Composable
 fun SettingsScreen(
@@ -31,6 +32,8 @@ fun SettingsScreen(
     onHardwareCheck: () -> Unit,
     onInventory: () -> Unit,
     onStyle: () -> Unit,
+    onImport: (() -> Unit)? = null,
+    onSaveGuide: (() -> Unit)? = null,
     onDelete: (SavedProject) -> Unit
 ) {
     val context = LocalContext.current
@@ -81,6 +84,7 @@ fun SettingsScreen(
                 }
                 Text(builder.modelSelectionNote, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 HorizontalDivider(color = colors.outlineVariant)
+                ModelRouting.Role.entries.forEach { role -> RoleModelRow(builder, role, free) }
                 PubListRow("Refresh available models", null, enabled = free) { builder.refreshModels() }
                 HorizontalDivider(color = colors.outlineVariant)
                 PubListRow("Manage ChatGPT usage", "Building uses your ChatGPT plan") {
@@ -90,6 +94,34 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             BuilderStatus(builder)
+        }
+
+        PubSection("Assistant", "What PUB remembers") {
+            Text("Things you told PUB that matter for every app, such as your units or how you like apps to look. They stay on this phone and are sent to ChatGPT with your messages in the builder.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Use memory", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = builder.agentMemoryEnabled, onCheckedChange = builder::enableAgentMemory, enabled = free, modifier = Modifier.testTag("agent-memory-switch"))
+            }
+            builder.agentMemoryError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error) }
+            HorizontalDivider(color = colors.outlineVariant)
+            if (builder.agentMemory.isEmpty && builder.agentMemoryError == null) Text("Nothing yet. Tell PUB in the builder, for example “always use metric units”.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            builder.agentMemory.notes.forEach { note ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("agent-note-${note.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(note.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    PubTextButton(onClick = { builder.forgetNote(note.id) }, enabled = free) { Text("Forget") }
+                }
+                HorizontalDivider(color = colors.outlineVariant)
+            }
+            if (!builder.agentMemory.isEmpty || builder.agentMemoryError != null) {
+                var asking by remember { mutableStateOf(false) }
+                PubTextButton(onClick = { asking = true }, enabled = free, colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) { Text("Clear memory") }
+                if (asking) AlertDialog(onDismissRequest = { asking = false }, title = { Text("Clear what PUB remembers?") },
+                    text = { Text("Every note is deleted. This cannot be undone. Your apps and their conversations stay.") },
+                    confirmButton = { PubTextButton(onClick = { asking = false; builder.clearAgentMemory() }) { Text("Clear") } },
+                    dismissButton = { PubTextButton(onClick = { asking = false }) { Text("Cancel") } })
+            }
         }
 
         PubSection("Style", "Style guide") {
@@ -118,6 +150,16 @@ fun SettingsScreen(
             }
         }
 
+        if (onImport != null && onSaveGuide != null) PubSection("Computer", "Build on a computer") {
+            Text("Write apps with any assistant on a computer, then import them here. The authoring guide tells the assistant what a PUB app can do and describes this phone.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            HorizontalDivider(color = colors.outlineVariant)
+            PubListRow("Save authoring guide", "One text file to give your assistant", Modifier.testTag("save-authoring-guide"), enabled = !host.packageBusy) { onSaveGuide() }
+            HorizontalDivider(color = colors.outlineVariant)
+            PubListRow("Import an app", "From a .pubapp file or copied app text", Modifier.testTag("import-package"), enabled = !host.packageBusy) { onImport() }
+            HorizontalDivider(color = colors.outlineVariant)
+        }
+
         PubSection("About", "Help and tools") {
             HorizontalDivider(color = colors.outlineVariant)
             PubListRow("Help & guide", "How building, privacy and hardware work", Modifier.testTag("help-guide")) { onHelp() }
@@ -131,4 +173,27 @@ fun SettingsScreen(
         }
         host.failure?.let { Text(it, color = colors.error) }
     }
+}
+
+/** Which model does one of the builder's jobs: the user's choice, or PUB's. */
+@Composable
+private fun RoleModelRow(builder: BuilderModel, role: ModelRouting.Role, free: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    val pinned = builder.roleModels[role.id]
+    val model = builder.models.find { it.id == pinned }
+    Box {
+        PubListRow(role.label, model?.name ?: if (pinned != null && builder.models.isNotEmpty()) "Your choice is unavailable; PUB chooses" else if (builder.automaticModelSelection) "PUB chooses" else "Same as above",
+            Modifier.testTag("model-role-${role.id}"), enabled = builder.models.isNotEmpty() && free) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text(if (builder.automaticModelSelection) "PUB chooses" else "Same as above") },
+                trailingIcon = { if (pinned == null) Icon(PubIcons.Check, null, Modifier.size(18.dp)) },
+                onClick = { builder.selectRoleModel(role, null); open = false })
+            HorizontalDivider()
+            builder.models.forEach { choice ->
+                DropdownMenuItem(text = { Text(choice.name) }, trailingIcon = { if (pinned == choice.id) Icon(PubIcons.Check, null, Modifier.size(18.dp)) },
+                    onClick = { builder.selectRoleModel(role, choice.id); open = false })
+            }
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

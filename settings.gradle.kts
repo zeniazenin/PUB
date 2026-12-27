@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PUB"
-include(":app", ":core")
+include(":app", ":core", ":kit")

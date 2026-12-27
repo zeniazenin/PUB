@@ -310,14 +310,14 @@ private fun ColumnScope.DescribeStep(builder: BuilderModel, host: HostModel, pha
         }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (phase != null) {
-        if (phase == PHASE_READING) ReadingLine() else BuildProgress(builder, phase)
+        if (phase == PHASE_READING) ReadingLine(builder.agentActivity) else BuildProgress(builder, phase)
         Notice(sentMessage(builder)?.let { "“$it”" }, quiet = true)
         return
     }
     BusyLine(builder)
     builder.message?.let { Notice(it) }
     builder.visualReviewError?.takeIf { builder.hasBuildResult }?.let { Notice(it, quiet = true) }
-    exchange?.let { ReplyBlock(it, onBuildAnyway, askForm) }
+    exchange?.let { ReplyBlock(it, onBuildAnyway, askForm, builder.agentActivity) }
     if (editing != null) {
         builder.editingSpec?.let { Text(specNote(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("edit-spec-note")) }
@@ -366,7 +366,7 @@ private fun replyLabel(kind: String) = when (kind) {
  * own words in the box below. After an answer or a question, Build it anyway has PUB build the message as it stands.
  */
 @Composable
-private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?, askForm: AskFormState?) {
+private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?, askForm: AskFormState?, activity: List<String>) {
     val colors = MaterialTheme.colorScheme
     val reply = exchange.reply
     PubCard(Modifier.fillMaxWidth().testTag("pub-reply")) {
@@ -378,6 +378,9 @@ private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?, askForm
             }
             Eyebrow(replyLabel(reply.kind))
             Text(reply.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("pub-reply-text"))
+            // What PUB looked at, remembered or switched in this turn; nothing when it decided from the message alone.
+            if (activity.isNotEmpty()) Text(activity.joinToString("\n") { "· $it" }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                modifier = Modifier.testTag("agent-activity"))
             if (reply.form != null && askForm != null) {
                 HorizontalDivider(color = colors.outlineVariant)
                 AskForm(askForm)
@@ -390,12 +393,13 @@ private fun ReplyBlock(exchange: Exchange, onBuildAnyway: (() -> Unit)?, askForm
     }
 }
 
-/** PUB is reading the message: one quiet line, because a reply takes seconds and may build nothing. */
+/** PUB is reading the message: one quiet line that names what it is looking at, if anything, with earlier steps above. */
 @Composable
-private fun ReadingLine() {
+private fun ReadingLine(activity: List<String>) {
+    if (activity.size > 1) Text(activity.dropLast(1).joinToString("\n") { "· $it" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("reading-message")) {
         androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.primary)
-        Text("Reading your message…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(activity.lastOrNull()?.let { "$it…" } ?: "Reading your message…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -555,7 +559,7 @@ private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft
         }
         Text(draft.description, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         // What PUB did with the latest message: the answer to "did it do what I asked?".
-        if (phase == null) exchange?.let { ReplyBlock(it, onBuildAnyway, askForm) }
+        if (phase == null) exchange?.let { ReplyBlock(it, onBuildAnyway, askForm, builder.agentActivity) }
         DraftFacts(builder, draft)
         builder.message?.takeIf { phase == null && !it.startsWith("Screen check passed") }?.let { Notice(it) }
         builder.checksError?.let { Notice(it) }
@@ -569,7 +573,7 @@ private fun ColumnScope.ReviewStep(builder: BuilderModel, host: HostModel, draft
         SectionHead("Adjust", "Ask or request changes")
         if (phase == null) BusyLine(builder)
         if (phase != null) {
-            if (phase == PHASE_READING) ReadingLine() else BuildProgress(builder, phase)
+            if (phase == PHASE_READING) ReadingLine(builder.agentActivity) else BuildProgress(builder, phase)
             Notice(sentMessage(builder)?.let { "“$it”" }, quiet = true)
         } else {
             PromptBox(builder, host, label = if (exchange?.reply?.kind == Conversation.ASK) "Your answer" else "What should change?",

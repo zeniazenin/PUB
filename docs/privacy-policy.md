@@ -1,6 +1,6 @@
 # PUB privacy policy
 
-Last updated: November 15, 2026
+Last updated: December 27, 2026
 
 PUB (Personal Utility Builder) is an Android app published by LTTL LLC ("we", "us"). This policy explains what information PUB handles, where it goes, and the choices you have.
 
@@ -17,7 +17,12 @@ PUB builds apps with your ChatGPT account. You sign in on OpenAI's own page in y
 
 When you tap **Send** or **Build it anyway** in the builder, PUB sends OpenAI one or more requests:
 
-- **Reading your message:** your message, the conversation you have had with PUB about this app (your earlier messages and PUB's replies), the details about your phone listed below, and for an existing app its name, description and current code. PUB uses the answer to decide whether to reply to a question, ask you something or build. A question is answered from this one request.
+- **Reading your message:** your message, the conversation you have had with PUB about this app (your earlier messages and PUB's replies), the details about your phone listed below, and for an existing app its name, description and current code. It also includes what PUB remembers about you (see below) and the list of your available models with how each has worked on this phone. PUB uses the answer to decide whether to reply to a question, ask you something or build.
+- **Looking something up first:** before it decides, PUB's assistant may ask for more, and PUB then sends that too:
+  - what the app shows when PUB tries it with empty storage and no hardware access, and the results of its behavior checks
+  - the app's saved research, screen plan and checks, and your earlier requests for it with their outcome
+  - the names and descriptions of your other saved apps, and the code and original request of one it needs, for example when you ask for something like another app
+  - a question for OpenAI's web search
 - **Research:** your message, the conversation so far and PUB's plan for the build. For an edit, it also includes the app's name, description and saved research. OpenAI may run web searches for this request.
 - **Screen planning, building and icon design:**
   - your message, the conversation so far, PUB's plan for the build and PUB's building instructions
@@ -47,6 +52,8 @@ PUB stores the following privately on your phone:
 - your saved apps, with their saved data, private files and photos
 - each app's saved research, behavior checks and builder conversation (your messages and PUB's replies)
 - prompt history and build drafts
+- what PUB remembers about you: short notes, made only from things you said in the builder, such as your preferred units. They are sent to OpenAI with your messages in the builder. You can read and delete them, or turn memory off, in **Settings → What PUB remembers**
+- how often each ChatGPT model worked and how long it took
 - your settings and permission rules
 - your ChatGPT sign-in tokens, encrypted with a key held in Android Keystore, and the account email shown in Settings
 
@@ -58,6 +65,14 @@ PUB turns off Android cloud backup and device-to-device transfer for its data.
 - **Files.** Apps can use files elsewhere on your phone only after you pick them in Android's file picker. PUB has no permission to browse your storage.
 
 Generated apps run in an isolated Android process with no internet access.
+
+## Files you export and import
+
+Nothing in this section is sent anywhere by PUB: it writes or reads one file that you choose, and what happens to the file afterwards is up to you.
+
+- **Exporting an app** writes its code, graphics, icon and behavior checks to a file you place with Android's file picker. The file does not contain anything you entered or saved in the app, its files or photos, its permissions, or what you asked PUB while building it.
+- **Importing an app** reads one file you pick, or the clipboard when you tap Paste from clipboard. An imported app runs under the same limits as an app PUB built, and your access rules in Settings apply to it: unless you changed them, PUB asks before an app uses the microphone, camera, location, files or other hardware.
+- **The authoring guide** (Settings, Build on a computer) is a text file for an assistant on your computer. It contains PUB's app-building instructions and a description of your phone: maker, model, Android version, processor type and memory size, screen size, text size, language, style guide colours, the hardware Android reports, and which kinds of access you have blocked or allowed for all apps. It has no account, location, files, photos or app data. If you give the file to an AI service, that service's own policy applies.
 
 ## Content reports
 
@@ -94,6 +109,7 @@ PUB is meant for adults and isn't directed at children. We don't knowingly colle
 ## Your choices
 
 - **Delete an app** to remove its data, files, photos, research and checks from your phone. Files you picked elsewhere are never deleted; the app only loses access to them.
+- **Forget** a note, clear all of them or turn memory off in **Settings → What PUB remembers**. Deleting an app doesn't delete these notes.
 - **Disconnect** in Settings to revoke the ChatGPT session and clear its tokens from your phone.
 - **Uninstall PUB** to remove all of its data from your phone.
 - Manage information that OpenAI holds in your ChatGPT settings, or contact OpenAI.

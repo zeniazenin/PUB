@@ -8,7 +8,8 @@ The application shell and all permission controls are native. Generated scripts 
 2. The runtime only returns a bounded component tree and effect list. Parsing and validation happen before rendering or capability dispatch.
 3. The broker evaluates global/per-project policy, Android permission and foreground state before capture. It rechecks active sessions and rejects stale callbacks after capture is stopped.
 4. System permission prompts, the microphone indicator and Stop control are outside generated UI.
-5. Only the native host owns ChatGPT network access and encrypted credentials. Generated scripts cannot access either; see chatgpt-builder.md for the 0.2 protocol.
+5. Only the native host owns ChatGPT network access and encrypted credentials. Generated scripts cannot access either; see chatgpt-builder.md for the protocol.
+6. An app that declares `ai` may ask the host to send a request to ChatGPT. The host decides whether it may, checks the request and the result, and sends it; the script gets the result only (ai-in-apps.md). What an allowed app writes in a request is its own choice, which the permission dialog says.
 
 ## Why Rhino for the proof
 

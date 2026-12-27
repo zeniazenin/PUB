@@ -74,7 +74,8 @@ class BuilderController(private val application: Application, private val backen
     override var hasBuildResult by mutableStateOf(false); private set
 
     private val prefs=application.getSharedPreferences("builder.preferences", android.content.Context.MODE_PRIVATE)
-    private val auth=ChatGptAuth(application)
+    // Shared with the apps' own questions (app.pub.ai): two copies would each renew the sign-in and invalidate the other's.
+    private val auth=ChatGptAuth.shared(application)
     private val generator=Generator(auth)
     private val researcher=Researcher(auth)
     private val planner=UiPlanner(auth)
@@ -104,7 +105,7 @@ class BuilderController(private val application: Application, private val backen
         const val MAX_VISUAL_REPAIRS = 2
         const val AUTOMATIC_NOTE = "PUB uses the newest available Astra model, and may choose another of your models for part of a build when it suits the job better."
         private const val MEMORY_PREF = "agent_memory"
-        private const val ROLE_PREF = "model_role_"
+        internal const val ROLE_PREF = "model_role_"
         private const val RECORD_PREF = "model_record"
         private const val REFUSED_MS = 10*60_000L
         /** The lead agent is reading the message; BuildNotifications.phase maps this label by its "reading" substring. */
@@ -317,7 +318,7 @@ class BuilderController(private val application: Application, private val backen
         return models.take(30).joinToString("\n") { model ->
             val record=modelRecord.describe(model.id)
             "- ${model.id}: ${model.name}"+(if(model.id==selectedModel) " (the default)" else "")+(if(record.isEmpty()) "" else ". On this phone: $record")
-        }+roleModels.filter { (_,id) -> models.any { it.id==id } }.entries.joinToString("") { "\nThe user fixed the model for ${it.key}: ${it.value}. Do not choose another for it." }
+        }+roleModels.filter { (role,id) -> role!=ModelRouting.Role.APPS.id && models.any { it.id==id } }.entries.joinToString("") { "\nThe user fixed the model for ${it.key}: ${it.value}. Do not choose another for it." }
     }
     override var draft by mutableStateOf<ProjectBundle?>(null); private set
     override var draftHistoryId by mutableStateOf<String?>(null); private set
@@ -604,7 +605,7 @@ class BuilderController(private val application: Application, private val backen
     override fun disconnect()=operation("Disconnecting ChatGPT…") {
         val revoked=withContext(Dispatchers.IO) { auth.signOut() }
         models=emptyList();selectedModel=""
-        message=if(revoked) "ChatGPT disconnected. Saved apps still work offline." else "Signed out locally. Remote revocation was not confirmed; disconnect PUB in ChatGPT Settings."
+        message=if(revoked) "ChatGPT disconnected. Saved apps still work, but cannot use AI." else "Signed out locally. Remote revocation was not confirmed; disconnect PUB in ChatGPT Settings."
     }
     /**
      * The lead agent's decision for [request], made in its harness ([AgentLoop]) with the tools for [turn]. A decision that

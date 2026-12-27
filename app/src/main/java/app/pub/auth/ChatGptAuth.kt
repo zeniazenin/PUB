@@ -28,7 +28,16 @@ data class ResearchResult(val text: String, val sources: List<app.pub.core.Resea
 class ToolUnavailableException(message: String) : IllegalStateException(message)
 /** ChatGPT refused this request for this model (its limit, a rejected request, a server error); another model may work. */
 class ModelUnavailableException(message: String) : IllegalStateException(message)
-class ChatGptAuth(context: Context) {
+/** Why an app's question got no answer. [sent] is false when ChatGPT certainly did no work for it. */
+class AiException(val code: String, message: String, val sent: Boolean = true) : IllegalStateException(message)
+/** One question an app asked; cancelling it touches no other request. */
+class AiCall {
+    @Volatile var cancelled = false; private set
+    private var call: Call? = null
+    @Synchronized fun cancel() { cancelled = true; call?.cancel() }
+    @Synchronized internal fun use(next: Call) { call = next; if (cancelled) next.cancel() }
+}
+class ChatGptAuth private constructor(context: Context) {
     private val vault = SecureSession(context)
     private val prefs = context.getSharedPreferences("chatgpt.host", Context.MODE_PRIVATE)
     // Only needed for sign-in, which runs off the main thread; avoids a synchronous commit at construction.
@@ -39,6 +48,15 @@ class ChatGptAuth(context: Context) {
     // for long stretches. newBuilder shares the dispatcher, so cancel() still aborts these calls.
     private val streamHttp = http.newBuilder().readTimeout(STREAM_READ_SECONDS, TimeUnit.SECONDS)
         .callTimeout(STREAM_CALL_SECONDS, TimeUnit.SECONDS).build()
+    // Apps' questions run beside a build: their own dispatcher, so cancelling one never aborts the other.
+    private val appHttp = http.newBuilder().dispatcher(Dispatcher()).readTimeout(APP_READ_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(APP_CALL_SECONDS, TimeUnit.SECONDS).build()
+    /**
+     * Held while the stored tokens are renewed, replaced or removed. The builder's calls also hold this object's monitor,
+     * some for minutes; apps' questions take only this lock. Always taken after the monitor, never before it.
+     */
+    private val tokenLock = Any()
+    @Volatile private var appModels: Pair<String, List<ModelChoice>>? = null
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var generateCall: Call? = null
     @Volatile private var imageCall: Call? = null
@@ -135,12 +153,13 @@ class ChatGptAuth(context: Context) {
         tokens.addProperty("expires_at", System.currentTimeMillis()+lifetime.coerceIn(1,86400)*1000)
         return tokens
     }
-    private fun persist(tokens: JsonObject) { vault.write(validated(tokens).toString()); session=tokens }
-    private fun accessToken(): String {
-        checkActive()
+    private fun persist(tokens: JsonObject) = synchronized(tokenLock) { vault.write(validated(tokens).toString()); session=tokens; appModels=null }
+    /** [client] and [active] are the caller's own, so an app's question does not depend on whether a build was cancelled. */
+    private fun accessToken(client: OkHttpClient=http, active: ()->Unit=::checkActive): String = synchronized(tokenLock) {
+        active()
         val old=session ?: error("Connect ChatGPT first")
         if(old["expires_at"].asLong <= System.currentTimeMillis()+30_000) {
-            val refreshed=form("$ISSUER/api/accounts/oauth/token",mapOf("grant_type" to "refresh_token","client_id" to old["client_id"].asString,"refresh_token" to old["refresh_token"].asString,"resource" to RESOURCE))
+            val refreshed=form("$ISSUER/api/accounts/oauth/token",mapOf("grant_type" to "refresh_token","client_id" to old["client_id"].asString,"refresh_token" to old["refresh_token"].asString,"resource" to RESOURCE),client,active)
             // A response may omit refresh_token (RFC 6749 §6); the current one then stays valid.
             for(key in listOf("client_id","subject","email","id_token","scope","refresh_token")) if(!refreshed.has(key)) refreshed.add(key,old[key])
             // The original validated identity is retained; refreshed ID tokens are hints only.
@@ -150,13 +169,106 @@ class ChatGptAuth(context: Context) {
             session=refreshed
             vault.write(refreshed.toString())
         }
-        return session!!["access_token"].asString
+        session!!["access_token"].asString
     }
-    @Synchronized fun models(): List<ModelChoice> {
-        val root=JsonParser.parseString(get("$RESOURCE/models",accessToken())).asJsonObject
+    @Synchronized fun models(): List<ModelChoice> = parseModels(get("$RESOURCE/models",accessToken()))
+    private fun parseModels(json: String): List<ModelChoice> {
+        val root=JsonParser.parseString(json).asJsonObject
         return root.getAsJsonArray("models").filter { it.asJsonObject["visibility"]?.asString=="list" }.map {
             val o=it.asJsonObject;ModelChoice(o["slug"].asString,o["display_name"].asString)
         }.also { check(it.isNotEmpty()) { "No models available for this ChatGPT account" } }
+    }
+    /** The account's models for a question from an app, read once per sign-in and app start; throws [AiException]. */
+    fun modelsForApps(handle: AiCall): List<ModelChoice> = forApp(sent = { false }) {
+        val account = session?.get("subject")?.asString ?: throw AiException("signed_out", SIGNED_OUT, false)
+        appModels?.takeIf { it.first == account }?.second ?: run {
+            // Renewing the sign-in is never cancelled with the question: the old token would be spent and the new one lost.
+            val token = accessToken(appHttp) {}
+            val request = Request.Builder().url("$RESOURCE/models").header("Authorization", "Bearer $token").build()
+            val call = appHttp.newCall(request); handle.use(call)
+            call.execute().use { response ->
+                checkApp(response)
+                val source = response.body!!.source()
+                if (source.request(1_000_001)) throw AiException("unavailable", "ChatGPT's list of models could not be read.", false)
+                val json = source.readUtf8()
+                try { parseModels(json) } catch (error: IllegalStateException) { throw AiException("unavailable", error.message.orEmpty(), false) }
+            }.also { appModels = account to it }
+        }
+    }
+    /**
+     * One question from an app: the conversation and at most one photo, no tools. It runs beside a build, waits for none
+     * and can be cancelled on its own. Throws [AiException].
+     */
+    fun ask(model: String, instructions: String, messages: List<app.pub.core.AiContract.Message>, jpeg: ByteArray?, handle: AiCall): String {
+        var sent = false
+        return forApp(sent = { sent }) {
+            if (session == null) throw AiException("signed_out", SIGNED_OUT, false)
+            val body = JsonObject().apply {
+                addProperty("model", model); addProperty("instructions", instructions)
+                add("input", JsonArray().apply { messages.forEachIndexed { index, message -> add(JsonObject().apply {
+                    addProperty("role", message.role)
+                    if (jpeg == null || index != messages.lastIndex) addProperty("content", message.text)
+                    else add("content", JsonArray().apply {
+                        add(JsonObject().apply { addProperty("type", "input_text"); addProperty("text", message.text) })
+                        add(JsonObject().apply {
+                            addProperty("type", "input_image"); addProperty("detail", "auto")
+                            addProperty("image_url", "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(jpeg))
+                        })
+                    })
+                }) } })
+                addProperty("store", false); addProperty("stream", true)
+            }
+            val request = Request.Builder().url("$RESOURCE/responses").header("Authorization", "Bearer ${accessToken(appHttp) {}}")
+                .header("Accept", "text/event-stream").post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            val call = appHttp.newCall(request); handle.use(call)
+            if (handle.cancelled) throw AiException("cancelled", "Cancelled", false)
+            sent = true
+            try {
+                call.execute().use { response ->
+                    checkApp(response)
+                    val source = response.body!!.source(); val output = app.pub.core.GenerationOutput(); var total = 0L
+                    while (!source.exhausted()) {
+                        val line = source.readUtf8LineStrict(1_000_000); total += line.length
+                        if (total > 4_000_000) break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim(); if (payload == "[DONE]") break
+                        if (output.accept(payload)) break
+                    }
+                    output.finish()
+                }
+            } catch (error: java.net.UnknownHostException) { sent = false; throw error }
+            catch (error: java.net.ConnectException) { sent = false; throw error }
+        }
+    }
+    /** Turns every failure of [block] into the code and message an app may see. */
+    private fun <T> forApp(sent: () -> Boolean, block: () -> T): T = try { block() }
+        catch (error: AiException) { throw error }
+        catch (error: java.io.InterruptedIOException) { throw AiException("timeout", "ChatGPT took too long to answer. Try again.", sent()) }
+        // Disconnecting ends the open questions; the user is not offline then.
+        catch (error: java.io.IOException) { if (session == null) throw AiException("signed_out", SIGNED_OUT, sent()); throw AiException("offline", "Could not reach ChatGPT. Check your connection and try again.", sent()) }
+        // Renewing the sign-in failed: checkHttp's own messages name the reason.
+        catch (error: ModelUnavailableException) { throw AiException("unavailable", error.message.orEmpty(), sent()) }
+        catch (error: IllegalStateException) {
+            if (sent()) throw AiException("no_answer", "ChatGPT did not finish an answer. Try again or ask differently.")
+            throw AiException("signed_out", SIGNED_OUT, false)
+        }
+        catch (error: RuntimeException) { throw AiException("unavailable", "ChatGPT could not answer. Try again.", sent()) }
+    /** OpenAI's documented failures (errors-and-recovery) as codes for apps; a refused request used no plan. */
+    private fun checkApp(response: Response) {
+        if (response.isSuccessful) return
+        // Only identifiers are kept: the rest of an error can quote the question.
+        val body = runCatching { JsonParser.parseString(response.peekBody(16_384).string()).asJsonObject }.getOrNull()
+        fun id(name: String) = runCatching { body!!.getAsJsonObject("error")[name].asString }.getOrNull()?.takeIf { it.matches(Regex("[a-zA-Z0-9_.\\[\\]-]{1,80}")) }
+        val code = id("code")
+        android.util.Log.w("PubAi", "ChatGPT refused a question: HTTP ${response.code} ${listOfNotNull(code, id("type"), id("param")).joinToString(" ")}")
+        throw when (response.code) {
+            400, 404 -> AiException("unavailable", "ChatGPT did not accept this question${code?.let { " ($it)" }.orEmpty()}. Another model for apps in PUB's Settings may.", false)
+            401 -> AiException("signed_out", SIGNED_OUT, false)
+            403 -> AiException("not_allowed", "Your ChatGPT account does not allow this. Check the plan and PUB's access in ChatGPT's settings.", false)
+            429 -> if (code == "rate_limit_exceeded") AiException("unavailable", "ChatGPT is getting too many questions right now. Wait a minute and try again.", false)
+                else AiException("usage_limit", "Your ChatGPT usage limit is reached. Review it in ChatGPT's settings, or try later.", false)
+            else -> AiException("unavailable", "ChatGPT is not available right now. Try again later.", false)
+        }
     }
     @Synchronized fun generate(model: String, instructions: String, input: String): String {
         val body=JsonObject().apply {
@@ -346,7 +458,8 @@ class ChatGptAuth(context: Context) {
             }
         } finally { researchCall = null }
     }
-    @Synchronized fun signOut(): Boolean {
+    // The token lock keeps an app's question from renewing the sign-in while it is being revoked.
+    @Synchronized fun signOut(): Boolean = synchronized(tokenLock) {
         val old=session
         var revoked=old==null
         try {
@@ -358,19 +471,19 @@ class ChatGptAuth(context: Context) {
                 http.newCall(Request.Builder().url(endpoint).post(body).build()).execute().use { revoked=it.code==200 }
             }
         } catch (_: Exception) { revoked=false }
-        finally { session=null;vault.clear();clearToolBlocks() }
-        return revoked
+        finally { session=null;appModels=null;vault.clear();clearToolBlocks();appHttp.dispatcher.cancelAll() }
+        revoked
     }
     /** Account/workspace policy can change, so a new sign-in or sign-out forgets every refused tool. */
     private fun clearToolBlocks() = prefs.edit { HostedTool.entries.forEach { remove(it.blockedPref) } }
-    private fun form(url: String, values: Map<String,String>): JsonObject {
+    private fun form(url: String, values: Map<String,String>, client: OkHttpClient=http, active: ()->Unit=::checkActive): JsonObject {
         val body=FormBody.Builder().apply { values.forEach { (k,v)->add(k,v) } }.build()
-        return JsonParser.parseString(execute(Request.Builder().url(url).post(body).build())).asJsonObject
+        return JsonParser.parseString(execute(Request.Builder().url(url).post(body).build(),client,active)).asJsonObject
     }
     private fun get(url: String, token: String?=null): String = execute(Request.Builder().url(url).apply { if(token!=null) header("Authorization","Bearer $token") }.build())
-    private fun execute(request: Request): String {
-        checkActive()
-        return http.newCall(request).execute().use { response ->
+    private fun execute(request: Request, client: OkHttpClient=http, active: ()->Unit=::checkActive): String {
+        active()
+        return client.newCall(request).execute().use { response ->
             checkHttp(response)
             val source=response.body!!.source();check(!source.request(1_000_001)) { "Server response exceeded limit" };source.readUtf8()
         }
@@ -417,6 +530,13 @@ class ChatGptAuth(context: Context) {
         /** Longest silent gap allowed in a streamed response, and total budget for one streamed call. */
         private const val STREAM_READ_SECONDS = 300L
         private const val STREAM_CALL_SECONDS = 900L
+        /** The same for a question from an app, where someone is looking at the screen. */
+        private const val APP_READ_SECONDS = 90L
+        private const val APP_CALL_SECONDS = 180L
+        private const val SIGNED_OUT = "ChatGPT is not connected. Connect it in PUB's Settings."
+        @Volatile private var instance: ChatGptAuth? = null
+        /** The one session of this process, for the builder and for apps. */
+        fun shared(context: Context): ChatGptAuth = instance ?: synchronized(this) { instance ?: ChatGptAuth(context.applicationContext).also { instance = it } }
         const val MAX_PREVIEW_PNG_BYTES = 4 * 1024 * 1024
         const val MAX_PREVIEW_DIMENSION = 4096
         const val MAX_PREVIEW_PIXELS = 8_000_000L

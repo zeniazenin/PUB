@@ -20,7 +20,7 @@ import kotlin.math.min
  * Like the visual preview, a session starts from init with the preview device context, empty settings and empty
  * storage, and has no broker, permissions, hardware, saved data or photos. File requests are answered from the test's
  * own in-memory folder (AppTestSuite.Run's SimulatedFiles, which starts empty and never touches the phone's storage);
- * every other effect is discarded. UI packets are validated by RuntimeClient exactly as for a running app. A runtime
+ * AI requests get fixed answers and are never sent (SimulatedAi); every other effect is discarded. UI packets are validated by RuntimeClient exactly as for a running app. A runtime
  * failure or timeout fails only that test. Every client is closed, including on cancellation, which propagates to the
  * caller.
  */

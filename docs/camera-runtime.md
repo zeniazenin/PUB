@@ -36,7 +36,7 @@ Photos are stored in app-private internal storage with original camera JPEG pixe
 
 Limits: 256 MiB per raw/final photo, 20 photos and 1 GiB per project, subject to available phone storage. Raw size is checked after capture completes, and temporary raw plus sanitized output may coexist. Failures delete temporary files and do not publish partial assets. Capture and sanitization run off the UI thread. A new file is synced, quota checked, and renamed atomically. Preview saving copies bytes unchanged.
 
-No video, audio recording, continuous raw frames, OCR, gallery export, model uploads, or background camera access is implemented. Actual lens support and photo quality depend on the device. Very large capture sizes may exceed the 256MiB raw-image limit even when the device can capture them; choose a lower resolution if storage rejects the result. Public Camera2 metadata cannot reveal lenses or proprietary modes the manufacturer hides from third-party apps.
+No video, audio recording, continuous raw frames, on-device text recognition, gallery export, or background camera access is implemented. An app the user allowed to use AI can have one stored photo per request sent to ChatGPT, as an upright copy of at most 1600 pixels a side without metadata (`docs/ai-in-apps.md`); the stored photo is not changed. Actual lens support and photo quality depend on the device. Very large capture sizes may exceed the 256MiB raw-image limit even when the device can capture them; choose a lower resolution if storage rejects the result. Public Camera2 metadata cannot reveal lenses or proprietary modes the manufacturer hides from third-party apps.
 
 ## Dependencies and validation
 

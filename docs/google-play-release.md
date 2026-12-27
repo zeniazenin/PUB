@@ -10,7 +10,7 @@ Already in place:
 - **Release signing.** `bundleRelease` signs with your upload key, read from settings outside the repository. It refuses to build without the key or a report endpoint. A test bundle signed with a throwaway key built and verified on November 15, 2026. Its native libraries (CameraX and AndroidX graphics) are 16 KB-aligned.
 - **In-app reporting.** **Report content** on the build result, **Report research** on the Research card and **Report app** in each saved app's long-press menu open a form that sends the report to your endpoint without leaving PUB. The endpoint is `tools/report-endpoint`.
 - **Privacy policy.** A draft is in `docs/privacy-policy.md`, linked from Settings → Privacy policy and from Help & guide.
-- **Open-source license.** PUB is released under the BSD Zero Clause License (0BSD, in `LICENSE`). It's the most permissive OSI-approved license: anyone may use, change and share the code for any purpose, without even having to credit you.
+- **Open-source license.** PUB is released under the BSD Zero Clause License (0BSD, in `LICENSE`). It's the most permissive OSI-approved license: anyone may use, change and share the code for any purpose, without even having to credit you. The libraries and fonts inside the app keep their own licenses. The notices and license texts are in `app/src/main/assets/licenses` and ship in the bundle; update `THIRD-PARTY-NOTICES.md` when you change a dependency.
 - The `release` build type is R8-minified and shrunk. The `benchmark` variant uses the same settings, so test the release build with it.
 - `allowBackup=false` and a launcher icon.
 - No ads, analytics or tracking SDKs, and no `AD_ID` permission.
@@ -65,7 +65,7 @@ Should be settled before launch:
 - [x] **Privacy policy link** in Settings and Help & guide: done.
 - [x] **Release signing**: configured. You still need to create the key (below).
 - [ ] **Test on an Android 16 phone.** On Android 16, apps can't opt out of edge-to-edge, predictive back is on by default, and orientation and resizability locks are ignored on tablets and foldables.
-- [x] **License file**: done (0BSD, see item 5 above).
+- [x] **License file**: done (0BSD, with third-party notices in `app/src/main/assets/licenses`).
 - [ ] **Package name**: keep `app.pub` or change `applicationId` (item 6).
 - [ ] **Version**: every upload needs a higher `versionCode` (currently 11). Consider bumping `versionName` to 1.0.0 for launch.
 
@@ -110,7 +110,8 @@ A draft is in [`privacy-policy.md`](privacy-policy.md). It names LTTL LLC as the
 PUB links to `https://github.com/zeniazenin/PUB/blob/main/docs/privacy-policy.md` by default, so the link works once you push. To host the policy on the LLC website instead, set `pub.privacyPolicyUrl`. Either way, use the same URL in Play Console. It must be publicly reachable and not a PDF. The draft covers:
 
 - **What leaves the phone, and to whom.** (Updated December 5, 2026 for the build agent, `docs/build-agent.md`: every message in the builder, questions included, is first sent in one request with the builder conversation so far (the user's earlier messages and PUB's replies), the phone details below and, for an existing app, its code; research, planning and building also receive that conversation. Updated December 27, 2026 for `docs/agent-harness.md`: more requests may follow with the code of another saved app, earlier requests, what the app shows when PUB tries it, and notes PUB keeps about the user. The hosted privacy policy and the Data safety answers must describe this before release; `docs/privacy-policy.md` has the new text.) When the user builds or edits an app, PUB sends OpenAI the app description, phone model, Android version, API level, screen size, font scale, locale, theme, hardware availability and PUB's capability list. Edits also send the app's code, and its saved request, research brief and checks. Research requests send only the description (and, for edits, the app's name, description and brief). This goes through the user's own ChatGPT account and is subject to OpenAI's privacy policy. Content reports, once added, go to you.
-- **What stays on the phone.** Saved apps and their data, photos, private files, picked documents, location and sensor readings, Bluetooth and USB data, and the encrypted ChatGPT tokens. PUB has no servers, ads, analytics or tracking, and doesn't sell data.
+- **Apps that use AI.** (New December 27, 2026, `docs/ai-in-apps.md`.) After the user allows an app, its code sends requests to OpenAI through the user's ChatGPT account by itself, only while it is open on the screen: text from the app, which can include anything entered in or readable by it, and at most one photo taken in it. OpenAI's pages describe plan usage for the app itself and say nothing about apps generated inside it; ask OpenAI before a wide release.
+- **What stays on the phone.** Except for such requests: saved apps and their data, photos, private files, picked documents, location and sensor readings, Bluetooth and USB data. Always: the encrypted ChatGPT tokens. PUB has no servers, ads, analytics or tracking, and doesn't sell data.
 - **Dictation.** It's handled by Android's speech service, which may process audio online. PUB receives only text.
 - **Permissions**, each with what it's used for.
 - **Deletion.** Deleting an app removes its data, Disconnect revokes the ChatGPT session, and uninstalling removes everything. Point to ChatGPT's settings for data held by OpenAI.
@@ -141,7 +142,7 @@ These are under **Policy → App content**. Each must be complete before you can
 | Data safety | See the draft below |
 | Advertising ID | No |
 | Government app / Financial features / Health | No / none / none |
-| Foreground service permissions | **Data sync**: "When the user taps Generate app, PUB keeps the research, generation and checking requests running while the user switches apps or turns off the screen, and shows an ongoing notification with progress and Cancel." Attach a link to a short screen recording (an unlisted YouTube video works) showing Generate, leaving PUB, the notification, and returning to the result. |
+| Foreground service permissions | **Data sync**: "When the user taps Send, PUB keeps the research, generation and checking requests running while the user switches apps or turns off the screen, and shows an ongoing notification with progress and Cancel." Attach a link to a short screen recording (an unlisted YouTube video works) showing Send, leaving PUB, the notification, and returning to the result. |
 
 ### Reviewer instructions (App access)
 
@@ -150,14 +151,14 @@ Reviewers must be able to use the builder, which needs a ChatGPT account. Create
 > PUB builds small private apps on the phone from a text description, using the reviewer's ChatGPT account.
 > 1. Open PUB. The Tip Calculator sample works without signing in.
 > 2. Settings (top right) → Continue with ChatGPT, then sign in with the account below in the browser and return to PUB.
-> 3. Tap + Create app, type "a timer for boiling eggs", then tap Generate app. A build takes a few minutes and can run in the background.
-> 4. Open Preview app, then Save locally.
-> Generated apps run in an isolated Android process with no internet access, and can only use PUB's native UI components and host-checked capabilities.
+> 3. Tap New app, type "a shopping list that sorts what I type by supermarket section", then tap Send. A build takes about 5 to 10 minutes and can run in the background.
+> 4. On the Review step tap Try it. Type "two litres of milk and bananas" and add it. PUB asks whether the app may use AI: choose Allow this session. Then tap Save locally.
+> Generated apps run in an isolated Android process with no internet access (PUB sends AI requests for apps the user allowed), and can only use PUB's native UI components and host-checked capabilities.
 > Account: <email> / <password>
 
 ### Data safety draft
 
-Data processed only on the phone doesn't count as collected. Camera, microphone, location, sensors, files and saved app data never leave the phone through PUB, so you don't declare them. (Since December 5, 2026 microphone apps receive frequency measurements as well as pitch and loudness, `docs/microphone-spectrum.md`. They are still computed and kept on the phone, so the answer does not change, but the hosted privacy policy's microphone sentence and the permission table must match `docs/privacy-policy.md` before release.)
+Data processed only on the phone doesn't count as collected. Microphone audio never leaves the phone. **Changed December 27, 2026 (`docs/ai-in-apps.md`):** an app the user allowed to use AI can send photos taken in it and what the user entered or saved in it, which can include readings, location or file text, to OpenAI by itself while it is open. Declare photos and user content for this (rows below) and check in Play's current definitions whether location and files must be declared as optional too. For every other app, camera, location, sensors, files and saved data stay on the phone. (Since December 5, 2026 microphone apps receive frequency measurements as well as pitch and loudness, `docs/microphone-spectrum.md`. They are still computed and kept on the phone, so the answer does not change, but the hosted privacy policy's microphone sentence and the permission table must match `docs/privacy-policy.md` before release.)
 
 | Question | Answer |
 |---|---|
@@ -166,9 +167,11 @@ Data processed only on the phone doesn't count as collected. Camera, microphone,
 | Can users request that data be deleted? | No server-side data is kept by you. Explain that deleting an app or uninstalling removes local data, and that OpenAI-held data is managed in ChatGPT settings. |
 | Account creation | The app doesn't let users create an account. Sign-in uses an existing ChatGPT account. |
 | **App activity → Other user-generated content** | Collected (app descriptions, edit requests, app code for edits). Purpose: App functionality. Required to use the builder. |
+| **Photos and videos → Photos** | Collected when the user allows an app to use AI and the app has a photo taken in it analysed. Purpose: App functionality. Optional. |
+| **App activity → Other user-generated content**, AI requests of apps | Collected when the user allows an app to use AI (typed text, saved entries, sent by the app's code while it is open). Purpose: App functionality. Optional. |
 | **App info and performance → Other** | Collected (phone model, Android version, screen and font metrics, hardware availability). Purpose: App functionality. |
 | **App activity → Other user-generated content**, content reports | Collected when the user sends a report (reason, details, and the app's name, description and code or the research summary and sources if included). Purpose: App functionality, plus Fraud prevention, security and compliance. Optional: only when the user reports. Not shared. Google stores the sheet for you as a service provider. |
-| Shared? | The data goes to OpenAI when the user taps Generate. Google exempts transfers the user starts and expects, but **declaring it as shared with OpenAI is the safer choice** and avoids a mismatch finding. |
+| Shared? | The data goes to OpenAI when the user taps Send in the builder, and when an app the user allowed to use AI sends a request. Google exempts transfers the user starts and expects, which may not cover requests an app sends by itself, so **declaring it as shared with OpenAI is the safer choice**. It also avoids a mismatch finding. |
 
 ## Step 6: Store listing
 
@@ -181,12 +184,13 @@ Under **Grow users → Store presence → Main store listing**:
   - camera, sensors and other hardware, only with your permission
   - files you choose
   - no ads or tracking
-  - "Requires a ChatGPT account. Builds use your ChatGPT plan's usage."
+  - apps that can use AI for part of their work, only with your permission
+  - "Requires a ChatGPT account. Builds and AI inside apps use your ChatGPT plan's usage. AI results can be wrong."
   - "PUB is not affiliated with or endorsed by OpenAI."
 - **Trademarks.** Say "works with your ChatGPT account" rather than anything implying a partnership. Keep OpenAI and ChatGPT logos out of the icon, feature graphic and screenshots.
 - **App icon**: 512 × 512 PNG, 32-bit. Export it from `app/src/main/res/drawable-nodpi/pub_icon_art.png` (1254 × 1254).
 - **Feature graphic**: 1024 × 500 PNG or JPEG, required.
-- **Phone screenshots**: at least 2 and up to 8, 9:16. Use at least 4 at 1080 px or more to be eligible for Play's recommendations. Good choices: launcher, Create app, Research card, a preview, and Settings → Access.
+- **Phone screenshots**: at least 2 and up to 8, 9:16. Use at least 4 at 1080 px or more to be eligible for Play's recommendations. Good choices: launcher, New app, the Review step, a preview, and Settings → Access.
 - **Category** Productivity (or Tools), plus tags. Contact: the public support email and website.
 
 ## Step 7: Upload, test and release

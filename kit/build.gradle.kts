@@ -36,5 +36,11 @@ tasks.register<Zip>("authoringKit") {
         }
         from("pub-app-authoring") { include("**/*.cmd", "**/*.png") }
         from(kitJar) { into("tools") }
+        // The kit is shared on its own, so its license and the notices for the libraries in the jar travel with it.
+        from(rootProject.file("LICENSE"))
+        from(rootProject.file("app/src/main/assets/licenses")) {
+            include("THIRD-PARTY-NOTICES.md", "Apache-2.0.txt", "Rhino-*.txt")
+            into("licenses")
+        }
     }
 }

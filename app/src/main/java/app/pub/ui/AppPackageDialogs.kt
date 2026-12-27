@@ -29,7 +29,7 @@ fun ImportAppDialog(host: HostModel, onChooseFile: () -> Unit, onDismiss: () -> 
         title = { Text("Import an app") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Add an app from a ${AppPackage.EXTENSION} file, or from app text an assistant gave you. PUB checks it and shows a preview; nothing is saved until you choose to.")
-            Text("An imported app can do only what any PUB app can. Your rules in Settings → Access apply to it; unless you changed them, PUB asks before an app uses the microphone, camera, location, files or other hardware.",
+            Text("An imported app can do only what any PUB app can. Your rules in Settings → Access apply to it; unless you changed them, PUB asks before an app uses the microphone, camera, location, files, other hardware or your ChatGPT account.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (host.packageBusy) Text("Reading…", style = MaterialTheme.typography.bodySmall)
             host.packageError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("import-error")) }

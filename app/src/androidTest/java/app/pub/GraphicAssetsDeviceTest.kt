@@ -49,7 +49,7 @@ class GraphicAssetsDeviceTest {
     }
     @Test fun liveImageToolUsesExistingChatGptConnection() {
         assumeTrue("Explicit live test only",InstrumentationRegistry.getArguments().getString("pubLiveGraphics")=="true")
-        val auth=ChatGptAuth(context);auth.foreground=true;auth.prepare()
+        val auth=ChatGptAuth.shared(context);auth.foreground=true;auth.prepare()
         try {
             assertNotNull("Connect ChatGPT in PUB first",auth.accountLabel())
             val models=auth.models()
@@ -72,7 +72,7 @@ class GraphicAssetsDeviceTest {
     }
     @Test fun liveVectorBuilderGeneratesAnInteractiveDiagram() {
         assumeTrue("Explicit live test only",InstrumentationRegistry.getArguments().getString("pubLiveGraphics")=="true")
-        val auth=ChatGptAuth(context);auth.foreground=true;auth.prepare()
+        val auth=ChatGptAuth.shared(context);auth.foreground=true;auth.prepare()
         try {
             val models=auth.models()
             val model=ModelSelection.choose(models.map {ModelSelection.Model(it.id,it.name)},null)

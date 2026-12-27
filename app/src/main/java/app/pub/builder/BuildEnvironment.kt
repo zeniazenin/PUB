@@ -1,6 +1,8 @@
 package app.pub.builder
 
 import app.pub.BuildConfig
+import app.pub.core.AiContract
+import app.pub.core.AiUsage
 import app.pub.core.FilesContract
 import app.pub.core.PhoneFilesContract
 import app.pub.core.ScriptEngine
@@ -20,7 +22,7 @@ object BuildEnvironment {
         addProperty("hostStack","Android Kotlin/Java 17, Jetpack Compose Material 3 native renderer, Android hardware brokers")
         addProperty("runtime","pub/1: Rhino 1.7.15.1 ES6 interpreter in an isolated Android service over Binder")
         addProperty("minimumAndroidApi",31);addProperty("hostTargetAndroidApi",35)
-        addProperty("deployment","Saved privately in PUB on this phone; offline foreground execution")
+        addProperty("deployment","Saved privately in PUB on this phone; foreground execution, offline except for AI requests PUB sends for the app")
         add("limits",JsonObject().apply {
             addProperty("sourceCharacters",ScriptEngine.MAX_SOURCE)
             addProperty("eventAndUiPacketCharacters",ScriptEngine.MAX_MESSAGE)
@@ -37,6 +39,8 @@ object BuildEnvironment {
             addProperty("fileChunkBytes",FilesContract.MAX_CHUNK_BYTES);addProperty("fileListEntriesPerReply",FilesContract.MAX_LIST_ENTRIES)
             addProperty("filePathCharacters",FilesContract.MAX_PATH_CHARS);addProperty("filePathDepth",FilesContract.MAX_DEPTH)
             addProperty("fileNameCharacters",FilesContract.MAX_NAME_CHARS);addProperty("pendingFileRequests",FilesContract.MAX_PENDING)
+            addProperty("aiMessageCharacters",AiContract.MAX_MESSAGE);addProperty("aiConversationCharacters",AiContract.MAX_INPUT)
+            addProperty("aiAnswerCharacters",AiContract.MAX_ANSWER);addProperty("aiRequestsPerAppPerDay",AiUsage.DEFAULT_LIMIT)
             // Files the user picks on the phone (hardware capability files).
             addProperty("pickedFilesAndFoldersPerApp",PhoneFilesContract.MAX_GRANTS);addProperty("filesPerMultiplePick",PhoneFilesContract.MAX_PICK)
             addProperty("pickedFolderNameCharacters",PhoneFilesContract.MAX_NAME_CHARS);addProperty("pickedFolderPathDepth",PhoneFilesContract.MAX_DEPTH)
@@ -68,9 +72,9 @@ object BuildEnvironment {
         WHAT A PUB APP CANNOT DO (hard limits of the runtime; no wording, workaround or retry changes them):
         - ${SoundGuide.LIMIT}
         - Computing: every event must finish within 150 ms and nothing runs between events or in the background. No mining, model training, rendering, long simulations, native code, threads or GPU.
-        - Network: none. No web pages, APIs, accounts, sync, sharing, messaging, payments, cryptocurrency networks, live data, downloads or AI services.
-        - Time: no timers, alarms, reminders, notifications, widgets or background work. The screen changes only when the user taps or types, a hardware reading arrives or a file reply arrives.
-        - Camera and media: still photos only. No video, barcode or QR scanning, text or object recognition, image editing or audio and video playback.
+        - Network: none. No web pages, APIs, accounts, sync, sharing, messaging, payments, cryptocurrency networks, live data or downloads. The one exception is AI (above): the app's code can call the user's own ChatGPT through PUB; it cannot look anything up on the web.
+        - Time: no timers, alarms, reminders, notifications, widgets or background work. The screen changes only when the user taps or types, a hardware reading arrives, a file reply arrives or an AI answer arrives.
+        - Camera and media: still photos only. No video, barcode or QR scanning, image editing or audio and video playback. Text or objects in a photo can be recognised only by AI, one photo per request.
         - System: no other apps' data, contacts, calendar, clipboard, SMS, calls or system settings, and no custom layouts, gestures, animation, fonts or colours.
         - Hardware is used only where this phone has it (see device.hardware in the context when given) and only after the user allows it.
     """.trimIndent()

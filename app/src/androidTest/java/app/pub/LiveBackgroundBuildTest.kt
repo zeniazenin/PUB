@@ -29,7 +29,7 @@ class LiveBackgroundBuildTest {
     @Test fun realChatGptBuildCompletesInBackgroundAndNotificationOpensDraft() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("pubLiveBackgroundBuild")=="true")
         val app=ApplicationProvider.getApplicationContext<Application>()
-        val auth=ChatGptAuth(app);auth.prepare();assertNotNull(auth.accountLabel())
+        val auth=ChatGptAuth.shared(app);auth.prepare();assertNotNull(auth.accountLabel())
         val selected=ModelSelection.choose(auth.models().map {ModelSelection.Model(it.id,it.name)},null)
         val directory=File(app.cacheDir,"live-background-${UUID.randomUUID()}").apply{check(mkdir())}
         val context=object:ContextWrapper(app){override fun getFilesDir()=directory}

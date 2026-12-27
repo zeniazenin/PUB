@@ -19,7 +19,9 @@ public final class HardwareContract {
         Map.entry("nfc", Set.of("read")),
         Map.entry("usb", Set.of("choose","claim","read","write","disconnect")),
         // Documents and folders the user picks in the system file picker; arguments are checked by PhoneFilesContract.parse.
-        Map.entry(PhoneFilesContract.CAPABILITY, PhoneFilesContract.OPERATIONS)
+        Map.entry(PhoneFilesContract.CAPABILITY, PhoneFilesContract.OPERATIONS),
+        // Questions to the user's ChatGPT account, asked by the host; arguments are checked by AiContract.parse.
+        Map.entry(AiContract.CAPABILITY, AiContract.OPERATIONS)
     );
     public static final Set<String> CAPABILITIES;
     static {
@@ -35,7 +37,8 @@ public final class HardwareContract {
         if (!REQUEST_ID.matcher(id).matches()) throw new IllegalArgumentException("Invalid request id");
         if (!OPERATIONS.getOrDefault(capability,Set.of()).contains(operation)) throw new IllegalArgumentException("Unsupported hardware operation");
         // File writes carry up to 12,000 bytes of text, which JSON escaping can grow past the 20,000 used for devices.
-        int limit=PhoneFilesContract.CAPABILITY.equals(capability) ? ScriptEngine.MAX_MESSAGE : 20000;
+        // A question carries a conversation of up to 20,000 characters.
+        int limit=PhoneFilesContract.CAPABILITY.equals(capability) || AiContract.CAPABILITY.equals(capability) ? ScriptEngine.MAX_MESSAGE : 20000;
         if (!effect.get("args").isJsonObject() || effect.get("args").toString().length()>limit) throw new IllegalArgumentException("Invalid hardware arguments");
     }
     private static String text(JsonObject o,String key,int limit) {

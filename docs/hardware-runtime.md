@@ -16,7 +16,7 @@ Settings → Hardware check is a local diagnostic app using the ordinary sandbox
 
 | Group | Available operations | Limits |
 |---|---|---|
-| camera | Native logical/physical lens selection, supported resolution/zoom/flash/exposure/focus/white balance, still capture and scoped image display | Full captured JPEG resolution, quality70/85/95/100, personal metadata stripped, max20 photos/1GiB per app and256MiB each; no video/raw frames/OCR |
+| camera | Native logical/physical lens selection, supported resolution/zoom/flash/exposure/focus/white balance, still capture and scoped image display | Full captured JPEG resolution, quality70/85/95/100, personal metadata stripped, max20 photos/1GiB per app and256MiB each; no video/raw frames; reading a photo only through `ai` |
 | location | Current fix or foreground updates | Approximate grants supported; GPS needs provider/permissions; no background collection |
 | sensors | Available motion, rotation, environmental, step and hinge sensors | Up to4 streams at1–10Hz; max10min per stream; Android activity grant for steps; no health/private sensor data |
 | bluetooth | Bounded BLE discovery, native picker, GATT discovery/read/write/notifications; secure paired RFCOMM | One selected device per session; known UUIDs/protocol needed; no raw MAC access from scripts |
@@ -29,6 +29,7 @@ Settings → Hardware check is a local diagnostic app using the ordinary sandbox
 | nfc | Native foreground read-only NDEF reader | Max16 records/4096 bytes,30s; no tag writes, emulation or payment data |
 | usb | Host device picker + Android grant, interface claim, bulk read/write | Known device protocol; max4096 bytes,2s timeout; no control transfers, filesystem mounting or generic drivers |
 | files | System file picker (open, open several, folder, Save as), then stat/list/read/write/mkdir/delete/rename on what was picked, import/export with the app's private folder | Only what the user picks, by opaque handle; no storage permissions or browsing; 32 per app, kept for saved apps, session-only in previews; see files.md |
+| ai | `ask` (text, a conversation, one app photo; text, typed fields or lists of records back), `cancel` | The user's ChatGPT plan; called by the app's code without a tap, 3 open at once, 10 between taps, daily limit per app; no default that allows it for every app; see ai-in-apps.md |
 
 Audio and Bluetooth-data are separate. For Galaxy Buds Pro, pair/connect in Android settings and use Hardware check → Headphones & microphone → Choose audio device. Wait for audio.route before microphone start. Headset call-mode capture has different quality/bandwidth from the built-in microphone. The selected communication route is reactivated before microphone use after idle; capture verifies the actual input and rejects unexpected fallback to the phone. Disconnect requires explicit reselection.
 
@@ -39,6 +40,8 @@ Hardware effects are `{type:"hardware.request",id,capability,operation,args}`. H
 Only the native host determines project identity. Explicit device selection grants access to the selected device for the session. Generated scripts cannot open arbitrary Android classes, filesystem paths, content URIs, arbitrary device addresses or arbitrary image URLs. Isolated JavaScript still has no INTERNET permission. A capability declaration alone grants no hardware access.
 
 Each broker is bound to a project session and foreground epoch. Closing/revoking invalidates pending Android requests, native pickers and late callbacks. Stream replies recheck policy and Android permissions. Native adapters use bounded buffers/deadlines; no unbounded frame/audio streams cross Binder. Only high-rate updates may be dropped under backpressure: while the script is busy, each sensor, location or BLE-notification stream keeps only its newest pending value, and stopping hardware discards those pending values. Request results are retained.
+
+`ai` follows other rules, because it is a function of the app and not a device: its requests need no tap, and the user's answer lasts until the app closes, also when PUB leaves the screen in between (see ai-in-apps.md).
 
 Files on the phone (`files`) follow the same broker rules with three differences. The system file picker is a native screen: `pick` and Save as (`export` with `createName`) need a user action and the native-screen lock, and because the picker covers PUB, its pending answer survives the Activity stop and is delivered to a new broker session of the same app run with the asking session's consent. Once file access is allowed (Allow rule or consent this session), the other files operations need no new tap, so saved apps can reopen picked documents at init; `delete` always needs one. Grants of saved apps persist (Android persistable URI permissions, counted across apps) instead of ending with the session; Settings → Access → Files on this phone adds Forget file access per app. Details: files.md.
 

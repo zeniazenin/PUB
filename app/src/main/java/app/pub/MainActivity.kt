@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pub.hardware.*
 import app.pub.builder.BuilderModel
+import app.pub.core.AiContract
 import app.pub.core.ContentReport
 import app.pub.core.PhoneFilesContract
 import app.pub.projects.SavedProject
@@ -72,8 +73,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int, openAndroidSettings: () -> Unit) {
     val view = LocalView.current
-    DisposableEffect(model.listening) {
-        view.keepScreenOn = model.listening
+    // An AI request ends when PUB leaves the screen, so the screen stays on until its answer is there.
+    val keepOn = model.listening || model.aiAsking
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
     }
     // A running app is drawn in its own style (the style guide, or PUB's default style if it does not follow it);
@@ -280,8 +283,9 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
             }
             model.hardwarePrompt?.let { request -> AlertDialog(
                 onDismissRequest={model.hardwareConsent(false)},
-                title={Text("Allow ${model.projectName} to use ${HardwareInventory.labels[request.capability] ?: request.capability}?")},
-                text={Text(if(request.capability!=PhoneFilesContract.CAPABILITY) "Access is limited to this app while PUB is open. You can change it in Settings → Access."
+                title={Text(if(request.capability==AiContract.CAPABILITY) "Allow ${model.projectName} to use AI?" else "Allow ${model.projectName} to use ${HardwareInventory.labels[request.capability] ?: request.capability}?")},
+                text={Text(if(request.capability==AiContract.CAPABILITY) "Part of this app works with ChatGPT. While it is open, it can by itself send what you entered or saved in it, photos taken in it and anything else you let it read, to OpenAI through your ChatGPT account. It never sees your sign-in. Each request uses your ChatGPT plan, up to ${model.aiDailyLimit} a day for this app. Answers can be wrong. You can change this in Settings → Access."
+                    else if(request.capability!=PhoneFilesContract.CAPABILITY) "Access is limited to this app while PUB is open. You can change it in Settings → Access."
                     else if(model.preview) "You choose each file or folder in Android's file picker; this preview can use only what you pick, until you close it. Your files are never deleted when the preview closes."
                     else "You choose each file or folder in Android's file picker; the app can use only what you pick, and only while it is open in PUB. It keeps access to what you picked until you forget it in Settings → Access. Deleting the app never deletes your files.")},
                 confirmButton={Column {
@@ -345,6 +349,23 @@ private fun PubApp(model: HostModel, builder: BuilderModel, openBuildSignal:Int,
     }
 }
 
+/** While the open app may use AI: that it does, on whose plan, and how to stop it. Generated UI cannot cover it. */
+@Composable
+private fun AiStatus(model: HostModel) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).testTag("ai-status"),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(if (model.aiAsking) "AI is working…" else if (model.aiFailure == "usage_limit") "ChatGPT usage limit reached" else "Using ChatGPT plan",style=MaterialTheme.typography.labelMedium)
+            Text("${model.aiUsedByOpenApp} of ${model.aiDailyLimit} AI requests today · AI answers can be wrong",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        when {
+            model.aiAsking -> PubTextButton(onClick=model::cancelAi,modifier=Modifier.testTag("ai-cancel")){Text("Cancel")}
+            model.aiFailure == "usage_limit" -> PubTextButton(onClick={ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://chatgpt.com/settings/usage"))) } }){Text("Manage usage")}
+            else -> PubTextButton(onClick=model::stopAi){Text("Stop access")}
+        }
+    }
+}
+
 /**
  * [edit] (a saved app) opens the builder to change it; [requestChanges] (a builder preview) returns to the builder's
  * change box. Both are absent where they do not apply.
@@ -370,6 +391,7 @@ private fun ColumnScope.RunningAppScreen(model: HostModel, close: () -> Unit, ed
         Text(if (filesOnly) "Phone file access enabled" else "Device access enabled",modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
         PubTextButton(onClick=model::stopHardware){Text(if (filesOnly) "Stop access" else "Stop hardware")}
     }
+    if (model.aiActive) AiStatus(model)
     if (model.listening) Surface(color=MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(model.microphoneMessage, modifier=Modifier.weight(1f), style=MaterialTheme.typography.labelMedium)

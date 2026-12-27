@@ -19,7 +19,9 @@ public final class ModelRouting {
 
     public enum Role {
         LEAD("lead", "Conversation"), RESEARCH("research", "Research"), PLAN("plan", "Screen plan"), BUILD("build", "Building and fixes"),
-        REVIEW("review", "Screen check");
+        REVIEW("review", "Screen check"),
+        /** Questions the user's apps ask ({@link AiContract}); not a job of a build, so the lead agent never chooses it. */
+        APPS("apps", "AI inside apps");
         public final String id, label;
         Role(String id, String label) { this.id = id; this.label = label; }
         /** The role with this ID, or null. */
